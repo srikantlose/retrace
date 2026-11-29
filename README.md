@@ -9,6 +9,8 @@
 A local digital-forensics and incident-response (DFIR) workbench that turns scattered evidence into one
 explained, verifiable incident story.
 
+<img src="docs/images/briefing.png" alt="Retrace briefing for the practice scenario" width="100%">
+
 </div>
 
 ---
@@ -28,9 +30,10 @@ explained, verifiable incident story.
 11. [The incident report](#the-incident-report)
 12. [Investigating a live computer](#investigating-a-live-computer)
 13. [The practice scenario](#the-practice-scenario)
-14. [Scope and limitations](#scope-and-limitations)
-15. [Try it](#try-it)
-16. [License](#license)
+14. [Screenshots](#screenshots)
+15. [Scope and limitations](#scope-and-limitations)
+16. [Try it](#try-it)
+17. [License](#license)
 
 ---
 
@@ -504,6 +507,28 @@ The scenario is built so that **no single source tells the whole story**:
 - the disk image holds deleted files that reveal what was staged.
 
 Only by correlating them does the full intrusion emerge: one actor, two entry points, one exfiltration.
+
+---
+
+## Screenshots
+
+All screenshots show the practice scenario, so the names, domains and addresses are fictional.
+
+| | |
+|---|---|
+| **The verdict and the attack storyline.** Every finding plotted by time and attack stage, with the incident's chapters shaded. | **The same view in the dark theme.** |
+| <img src="docs/images/briefing.png" alt="Briefing" width="100%"> | <img src="docs/images/briefing-dark.png" alt="Briefing, dark theme" width="100%"> |
+| **One clock for every source.** All events from every piece of evidence on a single UTC timeline. | **Every finding explains itself.** Why it was raised, its indicators, ATT&CK techniques, related events and the recommended response. |
+| <img src="docs/images/timeline.png" alt="Timeline" width="100%"> | <img src="docs/images/detail-panel.png" alt="Finding detail" width="100%"> |
+| **Connecting the dots.** Findings linked through the infrastructure they share. | **The same findings as a kill chain.** Hovering a card highlights everything it shares an indicator with. |
+| <img src="docs/images/attack-graph.png" alt="Attack graph" width="100%"> | <img src="docs/images/kill-chain-board.png" alt="Kill-chain board" width="100%"> |
+| **Phishing, explained.** Sender authentication, a disguised link and a script attachment, with every point of the score accounted for. | **Beaconing made visible.** Ordinary browsing scatters; the implant's 60-second check-in draws a flat line. |
+| <img src="docs/images/email.png" alt="E-mail analysis" width="100%"> | <img src="docs/images/network.png" alt="Network analysis" width="100%"> |
+| **Integrity you can check.** Every item hashed and re-verifiable, and every action in a hash-chained custody log. | **Where the evidence was made.** GPS from photos, including one recovered after deletion. |
+| <img src="docs/images/evidence.png" alt="Evidence and chain of custody" width="100%"> | <img src="docs/images/geolocation.png" alt="Geolocation" width="100%"> |
+
+<p align="center"><b>The generated incident report</b> (NIST SP 800-61 structure)<br>
+<img src="docs/images/report.png" alt="Incident report" width="75%"></p>
 
 ---
 
