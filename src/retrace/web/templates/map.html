@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/leaflet.css"><script src="/static/vendor/leaflet.js"></script>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Geolocation</h1><div class="sub">Places recorded in photo metadata, including photos recovered after deletion.</div></div></div>
+<div class="grid g-side">
+  <section class="card" style="overflow:hidden"><div id="map" role="application" aria-label="Map of geotagged evidence"></div></section>
+  <section class="card" style="align-self:start">
+    <div class="hd"><h2>Geotagged items</h2><span class="sub">{{ points|length }}</span></div>
+    <div class="bd flush"><div class="flist">
+      {% for p in points %}
+      <div class="frow" data-pt="{{ loop.index0 }}" tabindex="0" role="button">
+        <span class="sevbar" style="background:{{ 'var(--sev-critical)' if p.carved else 'var(--accent)' }}"></span>
+        <div class="grow"><div class="t">{{ p.name }}</div>
+          <div class="m">{% if p.carved %}<span class="tag warn">recovered after deletion</span>{% endif %}<span>{{ p.device }}</span>{% if p.taken %}<span>· {{ p.taken|dts }}</span>{% endif %}</div>
+          <div class="m mono">{{ p.lat }}, {{ p.lon }}</div></div>
+      </div>
+      {% else %}<div class="empty">No GPS metadata found in this case.</div>{% endfor %}
+    </div></div>
+    <div class="bd"><div class="legend"><span class="row" style="gap:6px"><span class="sw" style="--c:var(--accent)"></span>File on disk</span>
+      <span class="row" style="gap:6px"><span class="sw" style="--c:var(--sev-critical)"></span>Recovered deleted file</span></div>
+      <p class="muted xs" id="tiles-note" style="margin-top:10px">Map tiles come from OpenStreetMap when online. Coordinates work offline.</p></div>
+  </section>
+</div>
+<script type="application/json" id="data-points">{{ points|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const pts = JSON.parse(document.getElementById("data-points").textContent);
+  const map = L.map("map", { zoomControl: true, attributionControl: true });
+  const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" });
+  tiles.on("tileerror", () => { document.getElementById("tiles-note").textContent = "Offline: base map unavailable. Markers and coordinates are still exact."; });
+  tiles.addTo(map);
+  const layer = L.featureGroup().addTo(map);
+  const markers = pts.map((p) => {
+    const m = L.circleMarker([p.lat, p.lon], { radius: 10, color: RT.css("--surface"), weight: 3, fillColor: p.carved ? RT.css("--sev-critical") : RT.css("--accent"), fillOpacity: 1 });
+    const box = RT.h("div", {}, RT.h("b", {}, p.name), RT.h("img", { src: `/case/${RT.caseId()}/evidence/${p.evidence_id}/raw`, alt: "" }),
+      RT.h("div", {}, p.device || ""), RT.h("div", {}, p.taken ? RT.fmtTime(p.taken) : ""), RT.h("div", { class: "mono" }, `${p.lat}, ${p.lon}`),
+      RT.h("a", { href: `/case/${RT.caseId()}/evidence/${p.evidence_id}` }, "Open evidence →"));
+    m.bindPopup(box, { maxWidth: 280 });
+    return m.addTo(layer);
+  });
+  if (pts.length) map.fitBounds(layer.getBounds().pad(0.8), { maxZoom: 15 }); else map.setView([20, 0], 2);
+  RT.$$("[data-pt]").forEach((row) => row.addEventListener("click", () => {
+    const i = +row.dataset.pt; map.flyTo([pts[i].lat, pts[i].lon], 16, { duration: 0.8 }); setTimeout(() => markers[i].openPopup(), 850);
+  }));
+})();
+</script>
+{% endblock %}

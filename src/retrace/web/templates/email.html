@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% from "_artifacts.html" import email_view %}
+{% block content %}
+<div class="page-head"><div><h1>E-mail</h1><div class="sub">Header forensics, sender authentication, links and attachments, with every red flag explained.</div></div></div>
+{% for ev, a in items %}
+  {% if not loop.first %}<div class="divider" style="margin:28px 0"></div>{% endif %}
+  <div class="row muted small" style="margin-bottom:10px">{{ icon('archive', 'sm') }}<a href="/case/{{ case.id }}/evidence/{{ ev.id }}">{{ ev.name }}</a></div>
+  {% if a.status == 'ok' %}{{ email_view(ev, a.summary) }}{% else %}<section class="card pad">{{ a.error }}</section>{% endif %}
+{% else %}
+<section class="card pad empty">{{ icon('mail', 'lg') }}<p>No e-mail in this case. Drop an <code>.eml</code> file on the Evidence page.</p></section>
+{% endfor %}
+{% endblock %}

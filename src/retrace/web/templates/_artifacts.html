@@ -1,0 +1,315 @@
+{% from "_ui.html" import icon, sev, ioc, kv, stat, barlist %}
+
+{# ---------------------------------------------------------------------------------------------- e-mail #}
+{% macro email_view(ev, sm) %}
+{% set danger = sm.score >= 70 %}
+<div class="grid g-main">
+  <div class="mail">
+    <div class="mh">
+      <div class="row" style="margin-bottom:10px">{{ icon('mail') }}<span class="subj grow" style="margin:0">{{ sm.subject }}</span>
+        <span class="sev {{ 'critical' if danger else 'medium' if sm.score >= 40 else 'low' }}">{{ sm.verdict }}</span></div>
+      <dl class="hrow">
+        <dt>From</dt><dd><b>{{ sm.from_name or sm.from }}</b> &lt;{{ sm.from }}&gt;
+          {% for i in sm.indicators if 'Sender domain' in i.text %}<span class="flag">{{ icon('alert') }}lookalike domain</span>{% endfor %}</dd>
+        <dt>To</dt><dd>{{ sm.to|join(", ") }}</dd>
+        {% if sm.reply_to %}<dt>Reply-To</dt><dd>{{ sm.reply_to }}{% if sm.reply_to != sm.from %}<span class="flag">{{ icon('alert') }}differs from sender</span>{% endif %}</dd>{% endif %}
+        {% if sm.return_path %}<dt>Return-Path</dt><dd>{{ sm.return_path }}</dd>{% endif %}
+        <dt>Date</dt><dd>{{ sm.date|dt if sm.date else '—' }} UTC</dd>
+      </dl>
+    </div>
+    <div class="mb">{{ sm.body_preview }}</div>
+    <div style="padding:0 22px 18px">
+      <h3 class="kicker" style="margin:4px 0 8px">Links</h3>
+      {% for u in sm.urls %}
+      <div style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="mono small wrap-any">{{ u.url }}</div>
+        {% if u.display and u.display != u.url %}<div class="xs muted">Shown to the reader as <b>{{ u.display }}</b></div>{% endif %}
+        <div class="chips" style="margin-top:6px">{% for f in u.flags %}<span class="flag" style="margin:0">{{ icon('alert') }}{{ f }}</span>{% endfor %}
+          {% if u.host %}{{ ioc(u.host, 'domain') }}{% endif %}</div>
+      </div>
+      {% else %}<p class="muted small">No links.</p>{% endfor %}
+      <h3 class="kicker" style="margin:14px 0 8px">Attachments</h3>
+      {% for a in sm.attachments %}
+      <div class="row wrap" style="padding:8px 0;border-top:1px solid var(--line)">{{ icon('file') }}<b>{{ a.name }}</b><span class="muted small">{{ a.content_type }} · {{ a.size|size }}</span>
+        {% for f in a.flags %}<span class="flag" style="margin:0">{{ icon('alert') }}{{ f }}</span>{% endfor %}
+        <span class="grow"></span>{{ ioc(a.sha256, 'sha256') }}</div>
+      {% else %}<p class="muted small">No attachments.</p>{% endfor %}
+    </div>
+  </div>
+  <div class="stack">
+    <section class="card">
+      <div class="hd"><h2>Phishing score</h2><span class="grow"></span><b style="font-size:22px">{{ sm.score }}<span class="muted small">/100</span></b></div>
+      <div class="bd">
+        <div class="meter" role="meter" aria-valuenow="{{ sm.score }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ sm.score }}%"></span></div>
+        <p class="small" style="margin:10px 0 12px">Verdict <b>{{ sm.verdict }}</b>, from {{ sm.indicators|length }} indicators:</p>
+        {% set top = (sm.indicators|map(attribute='weight')|max) if sm.indicators else 1 %}
+        <div class="why">
+          {% for i in sm.indicators|sort(attribute='weight', reverse=True) %}
+          <div class="w"><span>{{ i.text }}</span><b>+{{ i.weight }}</b><span class="bar"><span style="width:{{ (100 * i.weight / top)|round|int }}%"></span></span></div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="hd"><h2>Sender authentication</h2></div>
+      <div class="bd">
+        <div class="row wrap">{% for mech in ["spf", "dkim", "dmarc"] %}{% set v = sm.auth.get(mech, "absent") %}
+          <span class="status {{ 'good' if v == 'pass' else 'bad' }}" style="margin-right:12px">{{ icon('check' if v == 'pass' else 'x', 'sm') }}{{ mech|upper }} {{ v }}</span>{% endfor %}</div>
+        <h3 class="kicker" style="margin:16px 0 10px">Delivery path, oldest first</h3>
+        <div class="hops">
+          {% for h in sm.hops %}
+          <div class="hop"><span class="nd">{{ loop.index }}</span>
+            <div><div class="mono small wrap-any">{{ h.from or '?' }}{% if h.ip %} [{{ h.ip }}]{% endif %}</div>
+              <div class="xs muted">→ {{ h.by }} · {{ h.ts|dt if h.ts else '' }}{% if h.delay_s is not none %} (+{{ h.delay_s|int }} s){% endif %}</div></div></div>
+          {% endfor %}
+        </div>
+        <details style="margin-top:6px"><summary class="small" style="cursor:pointer">Raw headers</summary>
+          <pre class="mono xs" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);padding:10px;border-radius:8px;max-height:300px;overflow:auto">{% for k, v in sm.headers %}{{ k }}: {{ v }}
+{% endfor %}</pre></details>
+      </div>
+    </section>
+  </div>
+</div>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- network #}
+{% macro pcap_view(ev, sm) %}
+<section class="card"><div class="facts four">
+  {{ stat("Packets", "{:,}".format(sm.packets), (sm.bytes|size) ~ " captured", "network") }}
+  {{ stat("Capture window", ((sm.duration_s / 60)|round|int) ~ " min", (sm.start|dts) ~ " → " ~ (sm.end|tm) ~ " UTC", "clock") }}
+  {{ stat("DNS names queried", sm.dns|length, "top 60 shown below", "globe") }}
+  {{ stat("Cleartext credentials", sm.credentials|length, "passwords sent without encryption" if sm.credentials else "none observed", "lock") }}
+</div></section>
+
+{% if sm.conn_series %}
+<section class="card" style="margin-top:18px">
+  <div class="hd"><div><h2>Connection timing</h2><div class="sub">Seconds between successive connections to the same destination. Ordinary browsing scatters; a beacon draws a flat line.</div></div>
+    <span class="grow"></span><div class="legend"><span class="row" style="gap:6px"><span class="sw" style="--c:var(--sev-critical)"></span>Beaconing</span>
+    <span class="row" style="gap:6px"><span class="sw" style="--c:var(--faint)"></span>Other destinations</span></div>
+    <button class="btn sm ghost" data-tableview="conn-table-{{ ev.id }}" aria-pressed="false">{{ icon('table', 'sm') }}Table</button></div>
+  <div class="bd"><div class="connchart" id="conn-{{ ev.id }}"></div>
+    <div class="tableview" id="conn-table-{{ ev.id }}"><table class="tbl compact"><thead><tr><th>Destination</th><th>Connections</th><th>Beaconing</th></tr></thead><tbody>
+      {% for s in sm.conn_series %}<tr><td class="mono">{{ s.label }}</td><td class="num">{{ s.times|length }}</td><td>{{ 'yes' if s.beacon else '' }}</td></tr>{% endfor %}
+    </tbody></table></div></div>
+</section>
+<script type="application/json" class="conn-data" data-target="conn-{{ ev.id }}">{{ sm.conn_series|tojson }}</script>
+{% endif %}
+
+<div class="grid g2" style="margin-top:18px">
+  <section class="card"><div class="hd"><h2>Top talkers</h2><span class="sub">bytes sent</span></div><div class="bd">
+    {% set rows = [] %}{% for l, v in sm.top_talkers %}{% set _ = rows.append({'label': l, 'value': v, 'fmt': v|size}) %}{% endfor %}{{ barlist(rows, 240) }}</div></section>
+  <section class="card"><div class="hd"><h2>Protocols</h2><span class="sub">packets</span></div><div class="bd">
+    {% set rows = [] %}{% for l, v in sm.protocols.items() %}{% set _ = rows.append({'label': l, 'value': v}) %}{% endfor %}{{ barlist(rows, 120) }}</div></section>
+</div>
+
+<div class="grid g2" style="margin-top:18px">
+  <section class="card"><div class="hd"><h2>DNS queries</h2><span class="sub">entropy above 3.5 suggests generated or encoded names</span></div>
+    <div class="bd flush"><div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Name</th><th class="num">Count</th><th>Entropy</th><th>Answer</th></tr></thead><tbody>
+      {% for d in sm.dns %}<tr class="click" data-ioc="domain|{{ d.qname }}"><td class="mono wrap-any">{{ d.qname }}</td><td class="num">{{ d.count }}</td>
+        <td><span class="row" style="gap:6px"><span style="display:inline-block;width:46px;height:6px;border-radius:3px;background:var(--surface-3);position:relative;overflow:hidden">
+          <span style="position:absolute;inset:0 auto 0 0;width:{{ (d.entropy / 4.5 * 100)|round|int }}%;background:{{ 'var(--sev-high)' if d.entropy >= 3.5 else 'var(--faint)' }}"></span></span>
+          <span class="num {{ 'mono' }}" style="font-size:12px">{{ d.entropy }}</span></span></td>
+        <td class="mono xs">{{ d.answers|join(", ") }}</td></tr>{% endfor %}
+    </tbody></table></div></div></section>
+  <section class="card"><div class="hd"><h2>HTTP requests</h2><span class="sub">plain-text web traffic</span></div>
+    <div class="bd flush"><div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Time</th><th>Request</th><th>User agent</th></tr></thead><tbody>
+      {% for h in sm.http %}<tr><td class="mono nowrap">{{ h.ts|tm }}</td><td class="wrap-any"><b>{{ h.method }}</b> <span class="mono xs">{{ h.host }}{{ h.target[:70] }}</span></td>
+        <td class="muted xs wrap-any">{{ h.ua[:42] }}</td></tr>{% endfor %}
+    </tbody></table></div></div></section>
+</div>
+
+{% if sm.credentials %}
+<section class="card" style="margin-top:18px"><div class="hd"><h2>Credentials sent in cleartext</h2><span class="sub">passwords are masked</span></div>
+  <div class="bd flush"><table class="tbl"><thead><tr><th>Time (UTC)</th><th>Protocol</th><th>From</th><th>To</th><th>User</th><th>Password</th></tr></thead><tbody>
+    {% for c in sm.credentials %}<tr><td class="mono">{{ c.ts|dt }}</td><td>{{ c.proto }}</td><td class="mono">{{ c.src }}</td><td class="mono wrap-any">{{ c.host }}{{ c.target[:40] }}</td>
+      <td>{{ ioc(c.user, 'user') }}</td><td class="mono">{{ c.secret }}</td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% endif %}
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- browser #}
+{% macro browser_view(ev, sm) %}
+<div class="grid g-main">
+  <section class="card"><div class="hd"><h2>Downloads</h2></div><div class="bd flush"><table class="tbl"><thead><tr><th>Time (UTC)</th><th>File</th><th>From</th><th class="num">Size</th></tr></thead><tbody>
+    {% for d in sm.downloads %}<tr><td class="mono nowrap">{{ d.ts|dt if d.ts else '' }}</td><td><b>{{ d.path.replace('\\', '/').split('/')[-1] }}</b>{% if d.opened %} <span class="tag">opened</span>{% endif %}</td>
+      <td class="mono xs wrap-any">{{ d.url }}</td><td class="num">{{ d.bytes|size }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No downloads recorded.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+  <section class="card"><div class="hd"><h2>Most visited</h2><span class="sub">{{ sm.visits }} visits · {{ sm.flagged_visits }} flagged</span></div><div class="bd">
+    {% set rows = [] %}{% for l, v in sm.top_domains[:10] %}{% set _ = rows.append({'label': l, 'value': v, 'ioc': 'domain|' ~ l}) %}{% endfor %}{{ barlist(rows, 190) }}
+    <p class="muted xs" style="margin-top:12px">{{ sm.browser|title }} history · {{ sm.first_visit|dts }} → {{ sm.last_visit|dts }} UTC</p></div></section>
+</div>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- auth log #}
+{% macro auth_view(ev, sm) %}
+<section class="card"><div class="facts four">
+  {{ stat("Lines parsed", "{:,}".format(sm.lines_parsed), (sm.hosts.keys()|list)|join(', '), "terminal") }}
+  {{ stat("Failed logins", "{:,}".format(sm.failed_logins), (sm.top_failing_ips|length) ~ " source IPs", "x") }}
+  {{ stat("Successful logins", sm.successful_logins|length, "", "check") }}
+  {{ stat("sudo commands", sm.sudo_commands|length, "", "lock") }}
+</div></section>
+<div class="grid g2" style="margin-top:18px">
+  <section class="card"><div class="hd"><h2>Failed logins by source</h2></div><div class="bd">
+    {% set rows = [] %}{% for ip, n in sm.top_failing_ips %}{% set _ = rows.append({'label': ip, 'value': n, 'ioc': 'ip|' ~ ip}) %}{% endfor %}{{ barlist(rows, 150) }}
+    <h3 class="kicker" style="margin:16px 0 8px">Accounts targeted</h3>
+    <div class="chips">{% for u, n in sm.targeted_users %}<span class="tag">{{ u }} <span class="muted">×{{ n }}</span></span>{% endfor %}</div></div></section>
+  <section class="card"><div class="hd"><h2>Successful logins</h2></div><div class="bd flush"><table class="tbl compact"><thead><tr><th>Time (UTC)</th><th>User</th><th>From</th><th class="num">Failures in prior hour</th></tr></thead><tbody>
+    {% for s in sm.successful_logins %}<tr><td class="mono nowrap">{{ s.ts|dt }}</td><td>{{ ioc(s.user, 'user') }}</td><td class="mono">{{ s.ip }}</td>
+      <td class="num">{% if s.prior_failures >= 5 %}<span class="sev critical">{{ s.prior_failures }}</span>{% else %}{{ s.prior_failures }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div></section>
+</div>
+{% if sm.sudo_commands %}
+<section class="card" style="margin-top:18px"><div class="hd"><h2>Privileged commands (sudo)</h2></div><div class="bd flush"><table class="tbl compact"><thead><tr><th>Time (UTC)</th><th>User</th><th>Command</th><th>Why it matters</th></tr></thead><tbody>
+  {% for c in sm.sudo_commands %}<tr><td class="mono nowrap">{{ c.ts|dt }}</td><td>{{ c.user }}</td><td class="mono xs wrap-any">{{ c.cmd }}</td>
+    <td>{% for t in c.tags %}<span class="tag warn">{{ t }}</span> {% endfor %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- web log #}
+{% macro web_view(ev, sm) %}
+<section class="card"><div class="facts three">
+  {{ stat("Requests", "{:,}".format(sm.requests), "", "server") }}
+  {{ stat("Client IPs", sm.unique_ips, "", "globe") }}
+  {{ stat("Attacking IPs", sm.attackers|length, sm.attackers|join(', '), "alert") }}
+</div></section>
+<div class="grid g-main" style="margin-top:18px">
+  <section class="card"><div class="hd"><h2>Requests per hour</h2><span class="sub">UTC</span></div><div class="bd"><div id="perhour-{{ ev.id }}"></div></div></section>
+  <section class="card"><div class="hd"><h2>Status codes</h2></div><div class="bd">
+    {% set rows = [] %}{% for l, v in sm.status_codes.items() %}{% set _ = rows.append({'label': l, 'value': v}) %}{% endfor %}{{ barlist(rows, 60) }}</div></section>
+</div>
+<script type="application/json" class="perhour-data" data-target="perhour-{{ ev.id }}">{{ sm.per_hour|tojson }}</script>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- plist #}
+{% macro plist_view(ev, sm) %}
+<section class="card"><div class="hd"><h2>{{ 'Launch agent' if sm.launchd else 'Property list' }}</h2>{% if sm.launchd %}<span class="sub mono">{{ sm.launchd.label }}</span>{% endif %}</div>
+  <div class="bd">
+    {% if sm.launchd %}
+    {{ kv([("Program", sm.launchd.program), ("Arguments", sm.launchd.arguments|join(" ")), ("Starts at login", "yes" if sm.launchd.run_at_load else "no"),
+           ("Restarts if killed", "yes" if sm.launchd.keep_alive else "no"), ("File modified", sm.file_mtime|dt ~ " UTC")]) }}
+    <div class="chips" style="margin-top:12px">{% for r in sm.launchd.reasons %}<span class="flag" style="margin:0">{{ icon('alert') }}{{ r }}</span>{% endfor %}</div>
+    {% endif %}
+    <details style="margin-top:12px"><summary class="small" style="cursor:pointer">Raw content</summary>
+      <pre class="mono xs" style="white-space:pre-wrap;background:var(--surface-2);padding:10px;border-radius:8px">{{ sm.content|pretty }}</pre></details>
+  </div></section>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- carving #}
+{% macro carving_view(ev, sm, children) %}
+<section class="card"><div class="hd"><div><h2>Files recovered from unallocated space</h2>
+  <div class="sub">{{ sm.image_size|size }} raw image ({{ "{:,}".format(sm.sectors) }} sectors), carved by file signature.</div></div></div>
+  <div class="bd flush"><table class="tbl"><thead><tr><th>File</th><th>Type</th><th>Offset</th><th class="num">Sector</th><th class="num">Size</th><th>Valid</th></tr></thead><tbody>
+    {% for c in sm.carved %}{% set child = children|selectattr("name", "equalto", c.name)|first %}
+    <tr><td>{% if child %}<a href="/case/{{ ev.case_id }}/evidence/{{ child.id }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</td><td>{{ c.kind|upper }}</td>
+      <td class="mono">{{ c.offset_hex }}</td><td class="num">{{ "{:,}".format(c.sector) }}</td><td class="num">{{ c.size|size }}</td>
+      <td>{% if c.valid %}<span class="status good">{{ icon('check', 'sm') }}</span>{% else %}?{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- metadata #}
+{% macro metadata_view(ev, sm) %}
+<div class="grid g2">
+  <section class="card"><div class="hd"><h2>{{ sm.type }}</h2></div><div class="bd">
+    {% if sm.exif %}{{ kv(sm.exif.items()) }}{% endif %}
+    {% if sm.gps %}<p style="margin-top:12px">{{ icon('pin', 'sm') }} <b>{{ sm.gps.lat }}, {{ sm.gps.lon }}</b>{% if sm.gps.alt %} · {{ sm.gps.alt }} m{% endif %}
+      — <a href="/case/{{ ev.case_id }}/map">show on map</a></p>{% endif %}
+    {% if sm.pdf %}{{ kv(sm.pdf.items()) }}<p class="muted small" style="margin-top:10px">{{ sm.pages }} page(s) · active content:
+      {% for k, v in sm.active_content.items() if v %}{{ k }}×{{ v }} {% else %}none{% endfor %}</p>{% endif %}
+    {% if sm.office %}{{ kv(sm.office.items()) }}{% endif %}
+    {% if sm.archive %}<table class="tbl compact"><thead><tr><th>Member</th><th class="num">Size</th><th>Modified</th></tr></thead><tbody>
+      {% for e in sm.archive.entries %}<tr><td>{{ e.name }}</td><td class="num">{{ e.size|size }}</td><td class="mono">{{ e.modified|dt }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  </div></section>
+  {% if sm.type in ["JPEG image", "PNG image", "GIF image"] %}
+  <section class="card"><div class="hd"><h2>Preview</h2></div><div class="bd"><img src="/case/{{ ev.case_id }}/evidence/{{ ev.id }}/raw" alt="Preview of {{ ev.name }}" style="max-width:100%;border-radius:8px;display:block"></div></section>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- yara #}
+{% macro yara_view(ev, sm) %}
+<section class="card"><div class="hd"><h2>YARA matches</h2><span class="sub">{{ sm.engine }} engine</span></div><div class="bd">
+  {% for m in sm.matches %}
+  <div class="row wrap" style="margin-bottom:6px"><b class="mono">{{ m.rule }}</b>{{ sev(m.severity) }}{% if m.family %}<span class="tag intel">family {{ m.family }}</span>{% endif %}</div>
+  <p class="small">{{ m.description }}</p>
+  <table class="tbl compact" style="margin-bottom:14px"><thead><tr><th>String</th><th>Offset</th><th>Matched</th></tr></thead><tbody>
+    {% for s in m.strings %}<tr><td class="mono">{{ s.id }}</td><td class="mono">0x{{ '%x' % s.offset }}</td><td class="mono xs wrap-any">{{ s.data }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">No rule matched.</p>{% endfor %}
+</div></section>
+{% endmacro %}
+
+{# ---------------------------------------------------------------------------------------------- triage #}
+{% macro triage_view(ev, sm) %}
+<section class="card"><div class="facts four">
+  {{ stat("Host", sm.host.hostname, sm.host.platform ~ " " ~ sm.host.release ~ " · collected " ~ (sm.collected_at|dts), "cpu") }}
+  {{ stat("Processes", sm.process_count, (sm.flagged_processes|length) ~ " flagged", "terminal") }}
+  {{ stat("External connections", sm.external_connections|length, (sm.listening|length) ~ " listening sockets", "network") }}
+  {{ stat("Autostart items", sm.persistence|length, (sm.persistence|selectattr('flags')|list|length) ~ " flagged", "lock") }}
+</div></section>
+{% if sm.notes or sm.errors %}<div style="margin-top:12px">{% for n in sm.notes %}<div class="muted small">{{ icon('alert', 'sm') }} {{ n }}</div>{% endfor %}
+  {% for e in sm.errors %}<div class="small" style="color:var(--bad)">{{ e }}</div>{% endfor %}</div>{% endif %}
+<div class="tabs" role="tablist" data-tabs style="margin-top:18px">
+  <button role="tab" aria-selected="true" aria-controls="tp-persist-{{ ev.id }}">Autostart <span class="muted">{{ sm.persistence|length }}</span></button>
+  <button role="tab" aria-selected="false" aria-controls="tp-dl-{{ ev.id }}">Downloads <span class="muted">{{ sm.downloads|length }}</span></button>
+  <button role="tab" aria-selected="false" aria-controls="tp-conn-{{ ev.id }}">Connections <span class="muted">{{ sm.external_connections|length }}</span></button>
+  <button role="tab" aria-selected="false" aria-controls="tp-listen-{{ ev.id }}">Listening <span class="muted">{{ sm.listening|length }}</span></button>
+  <button role="tab" aria-selected="false" aria-controls="tp-proc-{{ ev.id }}">Flagged processes <span class="muted">{{ sm.flagged_processes|length }}</span></button>
+  <button role="tab" aria-selected="false" aria-controls="tp-hist-{{ ev.id }}">Shell history <span class="muted">{{ sm.shell_history|length }}</span></button>
+</div>
+<div class="tabpanel on card" id="tp-persist-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Type</th><th>Name</th><th>Command</th><th>Assessment</th></tr></thead><tbody>
+  {% for p in sm.persistence %}<tr><td>{{ p.type }}</td><td class="wrap-any">{{ p.name }}</td><td class="mono xs wrap-any">{{ p.command[:160] }}</td>
+    <td>{% for f in p.flags %}<span class="flag" style="margin:0 4px 4px 0">{{ icon('alert') }}{{ f }}</span>{% else %}<span class="muted small">nothing unusual</span>{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">None found.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="tabpanel card" id="tp-dl-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>File</th><th>Downloaded by</th><th>Source</th></tr></thead><tbody>
+  {% for d in sm.downloads %}<tr><td class="wrap-any">{{ d.name }}</td><td>{{ d.agent or d.provenance or '—' }}</td><td class="mono xs wrap-any">{{ d.url or d.origin or '—' }}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">No files in Downloads.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="tabpanel card" id="tp-conn-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Process</th><th>Local</th><th>Remote</th><th>State</th></tr></thead><tbody>
+  {% for c in sm.external_connections %}<tr><td>{{ c.process }} <span class="muted">({{ c.pid }})</span></td><td class="mono xs">{{ c.laddr }}</td><td class="mono xs">{{ c.raddr }}</td><td>{{ c.status }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">None visible.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="tabpanel card" id="tp-listen-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Process</th><th>Address</th></tr></thead><tbody>
+  {% for c in sm.listening %}<tr><td>{{ c.process }} <span class="muted">({{ c.pid }})</span></td><td class="mono xs">{{ c.laddr }}</td></tr>
+  {% else %}<tr><td colspan="2" class="muted">None visible.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="tabpanel card" id="tp-proc-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Process</th><th>Path</th><th>Why</th></tr></thead><tbody>
+  {% for p in sm.flagged_processes %}<tr><td>{{ p.name }} <span class="muted">({{ p.pid }})</span></td><td class="mono xs wrap-any">{{ p.exe }}</td><td>{% for f in p.flags %}<span class="tag warn">{{ f }}</span> {% endfor %}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">Nothing suspicious running.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="tabpanel card" id="tp-hist-{{ ev.id }}"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Shell</th><th>Command</th><th>Why</th></tr></thead><tbody>
+  {% for h in sm.shell_history %}<tr><td>{{ h.shell }}</td><td class="mono xs wrap-any">{{ h.command }}</td><td>{% for f in h.flags %}<span class="tag warn">{{ f }}</span> {% endfor %}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">No suspicious commands.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endmacro %}
+
+{% macro generic_view(a) %}
+<section class="card"><div class="hd"><h2>{{ a.analyzer|src }}</h2></div><div class="bd">
+  <details><summary class="small" style="cursor:pointer">Analyzer output</summary>
+  <pre class="mono xs" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);padding:10px;border-radius:8px;max-height:420px;overflow:auto">{{ a.summary|pretty }}</pre></details>
+</div></section>
+{% endmacro %}
+
+{% macro analysis_view(ev, a, children) %}
+{% set sm = a.summary %}
+{% if a.status != 'ok' %}<section class="card pad"><b style="color:var(--bad)">{{ a.analyzer|src }} could not parse this file</b><div class="mono xs">{{ a.error }}</div></section>
+{% elif a.analyzer == 'email' %}{{ email_view(ev, sm) }}
+{% elif a.analyzer == 'pcap' %}{{ pcap_view(ev, sm) }}
+{% elif a.analyzer == 'browser' %}{{ browser_view(ev, sm) }}
+{% elif a.analyzer == 'carving' %}{{ carving_view(ev, sm, children) }}
+{% elif a.analyzer == 'metadata' %}{{ metadata_view(ev, sm) }}
+{% elif a.analyzer == 'authlog' %}{{ auth_view(ev, sm) }}
+{% elif a.analyzer == 'weblog' %}{{ web_view(ev, sm) }}
+{% elif a.analyzer == 'plist' %}{{ plist_view(ev, sm) }}
+{% elif a.analyzer == 'yara' %}{% if sm.matches %}{{ yara_view(ev, sm) }}{% endif %}
+{% elif a.analyzer == 'triage' %}{{ triage_view(ev, sm) }}
+{% elif a.analyzer == 'signature' %}{% if sm.mismatch %}<section class="card pad"><div class="row">{{ icon('alert') }}<b>File signature mismatch:</b> {{ sm.mismatch }}</div></section>{% endif %}
+{% else %}{{ generic_view(a) }}{% endif %}
+{% endmacro %}
+
+{# client-side charts inside artifact views #}
+{% macro artifact_scripts() %}
+<script>
+  RT.$$(".conn-data").forEach((s) => RT.connChart(document.getElementById(s.dataset.target), JSON.parse(s.textContent)));
+  RT.$$(".perhour-data").forEach((s) => {
+    const d = JSON.parse(s.textContent); const keys = Object.keys(d);
+    RT.columns(document.getElementById(s.dataset.target), keys.map((k) => k.slice(11, 13) + "h"), Object.values(d),
+      { unit: "requests", full: keys.map((k) => k + " UTC"), label: "Requests per hour" });
+  });
+</script>
+{% endmacro %}

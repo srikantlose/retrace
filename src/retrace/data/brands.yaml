@@ -1,0 +1,21 @@
+# Domains that the lookalike / typosquat checks protect.
+# Any domain within a small edit distance of one of these (but not equal to it)
+# is reported as a potential impersonation.
+domains:
+  - acme-corp.example
+  - microsoft.com
+  - office.com
+  - outlook.com
+  - google.com
+  - apple.com
+  - icloud.com
+  - paypal.com
+  - amazon.com
+  - dropbox.com
+  - docusign.com
+  - github.com
+  - okta.com
+
+# Domains owned by the organisation under investigation.
+internal:
+  - acme-corp.example

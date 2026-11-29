@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev, frow, kv %}
+{% from "_artifacts.html" import analysis_view, artifact_scripts %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="row" style="gap:8px;margin-bottom:6px"><a class="small" href="/case/{{ case.id }}/evidence">{{ icon('back', 'sm') }}Evidence</a>
+      {% if parent %}<span class="faint">/</span><a class="small" href="/case/{{ case.id }}/evidence/{{ parent.id }}">{{ parent.name }}</a>{% endif %}</div>
+    <h1 class="row" style="gap:10px">{{ icon(ev.kind|srcicon, 'lg') }}{{ ev.name }}</h1>
+    <div class="sub">{{ ev.kind|src }} · {{ ev.size|size }} · {{ n_events }} timeline events{% if ev.parent_id %} · {{ ev.description }}{% endif %}</div>
+  </div>
+</div>
+
+<div class="grid g-main" style="margin-bottom:18px">
+  <section class="card">
+    <div class="hd"><h2>Acquisition</h2></div>
+    <div class="bd">
+      <dl class="kv">
+        <dt>SHA-256</dt><dd class="mono xs">{{ ev.sha256 }} <button class="copy" data-copy="{{ ev.sha256 }}" aria-label="Copy SHA-256">{{ icon('copy', 'sm') }}</button></dd>
+        <dt>SHA-1</dt><dd class="mono xs">{{ ev.sha1 }}</dd>
+        <dt>MD5</dt><dd class="mono xs">{{ ev.md5 }}</dd>
+        <dt>Acquired</dt><dd>{{ ev.acquired_at|dt }} UTC</dd>
+        <dt>Source</dt><dd class="mono xs">{{ ev.source_path }}</dd>
+        <dt>Working copy</dt><dd class="mono xs">{{ ev.stored_path }} (read-only)</dd>
+      </dl>
+      {% if children %}<h3 class="kicker" style="margin:16px 0 8px">Recovered / extracted from this file</h3>
+        <div class="chips">{% for c in children %}<a class="tag" href="/case/{{ case.id }}/evidence/{{ c.id }}">{{ icon(c.kind|srcicon, 'sm') }}{{ c.name }}</a>{% endfor %}</div>{% endif %}
+    </div>
+  </section>
+  <section class="card">
+    <div class="hd"><h2>Custody</h2></div>
+    <div class="bd"><div class="chain">
+      {% for c in custody %}<div class="lk {{ 'acq' if c.action == 'acquired' else 'ok' if 'verified' in c.action or c.action == 'integrity_check' else '' }}">
+        <span class="nd">{{ icon('archive' if c.action == 'acquired' else 'check' if 'verified' in c.action else 'link') }}</span>
+        <div><div class="ttl">{{ c.action|replace('_', ' ')|capitalize }}</div><div class="dsc">{{ c.details }}</div><div class="h">{{ c.ts|dt }} UTC · {{ c.actor }}</div></div></div>{% endfor %}
+    </div></div>
+  </section>
+</div>
+
+{% if findings %}
+<section class="card" style="margin-bottom:18px">
+  <div class="hd"><h2>Findings from this file</h2><span class="sub">{{ findings|length }}</span></div>
+  <div class="bd flush"><div class="flist">{% for f in findings %}{{ frow(f) }}{% endfor %}</div></div>
+</section>
+{% endif %}
+
+{% for a in analyses %}<div style="margin-bottom:18px">{{ analysis_view(ev, a, children) }}</div>{% endfor %}
+{% endblock %}
+{% block scripts %}{{ artifact_scripts() }}{% endblock %}

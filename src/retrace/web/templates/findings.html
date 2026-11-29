@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Findings</h1><div class="sub">{{ rows|length }} conclusions drawn from the evidence. Select one to see why it was raised and what it connects to.</div></div>
+</div>
+<div class="md">
+  <section class="card" style="overflow:hidden">
+    <div class="filterbar">
+      <input type="search" id="fq" placeholder="Filter by text, IP, domain, user…" aria-label="Filter findings" style="width:100%">
+      <div class="chips" id="fsev" aria-label="Severity">
+        {% for s in ["critical", "high", "medium", "low", "info"] if sev_counts[s] %}
+        <button class="chip" data-value="{{ s }}" aria-pressed="{{ 'true' if s in pre.sev else 'false' }}"><span class="dot" style="--c:var(--sev-{{ s }})"></span>{{ s|capitalize }}<span class="n">{{ sev_counts[s] }}</span></button>
+        {% endfor %}
+      </div>
+      <div class="row">
+        <select id="fsrc" aria-label="Source" class="grow"><option value="">All sources</option>
+          {% for a, n in src_counts.most_common() %}<option value="{{ a }}" {{ 'selected' if a == pre.source }}>{{ a|src }} ({{ n }})</option>{% endfor %}</select>
+        <select id="ftac" aria-label="Attack stage" class="grow"><option value="">All attack stages</option>
+          {% for t, n in tac_counts.most_common() %}<option value="{{ t }}" {{ 'selected' if t == pre.tactic }}>{{ t|tactic_name }} ({{ n }})</option>{% endfor %}</select>
+      </div>
+      <div class="row"><span class="muted xs grow" id="fcount"></span><button class="btn sm ghost" id="fclear">Clear filters</button></div>
+    </div>
+    <div class="list flist" id="flist" role="listbox" aria-label="Findings">
+      {% for f in rows %}
+      <div class="frow" role="option" data-local="true" data-finding="{{ f.id }}" data-sev="{{ f.sev_label }}" data-src="{{ f.analyzer }}" data-tac="{{ f.tactic }}"
+           data-text="{{ (f.title ~ ' ' ~ f.iocs|join(' ') ~ ' ' ~ f.summary ~ ' ' ~ f.source)|lower }}" tabindex="-1">
+        <span class="sevbar {{ f.sev_label }}"></span>
+        <div class="grow"><div class="t">{{ f.title }}</div>
+          <div class="m">{{ sev(f.sev_label) }}<span class="row" style="gap:5px">{{ icon(f.icon, 'sm') }}{{ f.source }}</span>{% if f.ts_label %}<span>· {{ f.ts_label }}</span>{% endif %}</div></div>
+      </div>
+      {% endfor %}
+      <div class="empty hidden" id="fnone">No findings match these filters.</div>
+    </div>
+  </section>
+  <section class="card detail" id="fdetail" aria-live="polite"><div class="empty">Select a finding</div></section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const rows = RT.$$("#flist .frow");
+  const q = document.getElementById("fq"), src = document.getElementById("fsrc"), tac = document.getElementById("ftac"), sevBox = document.getElementById("fsev");
+  const detail = document.getElementById("fdetail");
+  let selected = null;
+
+  function visible() { return rows.filter((r) => !r.classList.contains("hidden")); }
+  function apply() {
+    const needle = q.value.trim().toLowerCase(), sevs = RT.pressed(sevBox), s = src.value, t = tac.value;
+    let n = 0;
+    rows.forEach((r) => {
+      const ok = (!sevs.length || sevs.includes(r.dataset.sev)) && (!s || r.dataset.src === s) && (!t || r.dataset.tac === t)
+        && (!needle || r.dataset.text.includes(needle));
+      r.classList.toggle("hidden", !ok);
+      n += ok;
+    });
+    document.getElementById("fcount").textContent = `${n} of ${rows.length} shown`;
+    document.getElementById("fnone").classList.toggle("hidden", n > 0);
+    if (!selected || selected.classList.contains("hidden")) select(visible()[0] || null);
+  }
+  async function select(row, focus) {
+    if (selected) selected.classList.remove("sel");
+    selected = row;
+    if (!row) { detail.innerHTML = '<div class="empty">No finding selected</div>'; return; }
+    row.classList.add("sel");
+    if (focus) row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+    const id = row.dataset.finding;
+    const u = new URL(location.href); u.searchParams.set("f", id); history.replaceState(null, "", u);
+    detail.style.opacity = .55;
+    const html = await (await fetch(RT.panelUrl.finding(id))).text();
+    if (selected !== row) return;
+    detail.innerHTML = html; detail.style.opacity = 1; detail.scrollTop = 0;
+    RT.enhance(detail);
+  }
+  rows.forEach((r) => r.addEventListener("click", () => select(r, true)));
+  document.getElementById("flist").addEventListener("keydown", (e) => {
+    const vis = visible(), i = vis.indexOf(selected);
+    if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); select(vis[Math.min(vis.length - 1, i + 1)], true); }
+    if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); select(vis[Math.max(0, i - 1)], true); }
+  });
+  q.addEventListener("input", apply);
+  src.addEventListener("change", apply);
+  tac.addEventListener("change", apply);
+  RT.chipToggle(sevBox, apply);
+  document.getElementById("fclear").addEventListener("click", () => {
+    q.value = ""; src.value = ""; tac.value = ""; RT.$$("[aria-pressed]", sevBox).forEach((c) => c.setAttribute("aria-pressed", "false")); apply();
+  });
+  const want = {{ pre.f or 0 }};
+  apply();
+  if (want) { const r = rows.find((x) => +x.dataset.finding === want); if (r) select(r); }
+})();
+</script>
+{% endblock %}

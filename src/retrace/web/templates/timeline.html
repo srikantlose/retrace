@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/vis-timeline-graph2d.min.css">
+<script src="/static/vendor/vis-timeline-graph2d.min.js"></script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Timeline</h1><div class="sub">{{ "{:,}".format(events|length) }} events from every evidence source on one clock (UTC). Scroll to zoom, drag to pan, click a dot for detail.</div></div>
+</div>
+
+<section class="card pad" style="margin-bottom:14px">
+  <div class="toolbar" style="margin:0">
+    <input type="search" id="tq" value="{{ q }}" placeholder="Search events — IP, user, domain, text…" aria-label="Search events" style="width:320px">
+    <div class="seg" id="tsev" role="group" aria-label="Minimum severity">
+      <button data-value="0" aria-pressed="false">All</button><button data-value="1" aria-pressed="true">Low +</button>
+      <button data-value="2" aria-pressed="false">Medium +</button><button data-value="3" aria-pressed="false">High +</button>
+    </div>
+    <span class="grow"></span>
+    {% if windows %}
+    <div class="chips" id="twin"><span class="muted small" style="margin-right:2px">Jump to</span>{% for w in windows %}<button class="chip" data-win="{{ loop.index0 }}" title="{{ w.title }}"><span class="n">{{ w.n }}</span>{{ w.title|truncate(28, True, '…') }}</button>{% endfor %}
+      <button class="chip" data-win="all">Everything</button></div>{% endif %}
+  </div>
+  <div class="chips" id="tsrc" style="margin-top:12px" aria-label="Sources">
+    <span class="muted small" style="margin-right:4px">Sources</span>
+    {% for k, label, n in sources %}<button class="chip" data-value="{{ k }}" aria-pressed="true">{{ icon(k|srcicon, 'sm') }}{{ label }}<span class="n">{{ n }}</span></button>{% endfor %}
+  </div>
+</section>
+
+<div id="tl"></div>
+<div class="row wrap" style="margin-top:10px">
+  <div class="legend">{% for s in ["critical", "high", "medium", "low", "info"] %}<span class="row" style="gap:6px"><span class="sw" style="--c:var(--sev-{{ s }})"></span>{{ s|capitalize }}</span>{% endfor %}</div>
+  <span class="grow"></span><span class="muted xs">Dot size and colour show severity.</span>
+</div>
+
+<section class="card" style="margin-top:18px">
+  <div class="hd"><h2>Events</h2><span class="sub" id="tcount"></span></div>
+  <div class="bd flush"><div class="tbl-wrap tall">
+    <table class="tbl"><thead><tr><th style="width:170px">Time (UTC)</th><th style="width:110px">Severity</th><th style="width:170px">Source</th><th>What happened</th></tr></thead>
+      <tbody id="trows"></tbody></table>
+  </div></div>
+</section>
+<script type="application/json" id="data-events">{{ events|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const ALL = JSON.parse(document.getElementById("data-events").textContent);
+  const wins = {{ windows|tojson }};
+  const q = document.getElementById("tq"), sevSeg = document.getElementById("tsev"), srcBox = document.getElementById("tsrc");
+  const tbody = document.getElementById("trows");
+  const labels = Object.fromEntries(ALL.map((e) => [e.source, e.source_label]));
+  const groups = new vis.DataSet([...new Set(ALL.map((e) => e.source))].map((s) => ({ id: s, content: labels[s] })));
+  const items = new vis.DataSet();
+  const tl = new vis.Timeline(document.getElementById("tl"), items, groups, {
+    stack: false, height: "380px", zoomMin: 60 * 1000, orientation: "top", showCurrentTime: false, selectable: true,
+    margin: { item: 6 }, moment: (d) => vis.moment(d).utc(), groupOrder: "id",
+  });
+  let current = [];
+
+  function filtered() {
+    const needle = q.value.trim().toLowerCase();
+    const min = +(RT.pressed(sevSeg)[0] || 0);
+    const srcs = new Set(RT.pressed(srcBox));
+    return ALL.filter((e) => e.sev >= min && srcs.has(e.source) && (!needle ||
+      (e.summary + " " + e.src + " " + e.dst + " " + e.user + " " + e.host).toLowerCase().includes(needle)));
+  }
+  function render(fit) {
+    current = filtered();
+    items.clear();
+    items.add(current.map((e) => ({ id: e.id, group: e.source, start: e.ts + "Z", type: "point", content: "", className: "sev-" + e.sev })));
+    const shown = current.slice(0, 1500);
+    tbody.replaceChildren(...shown.map((e) => RT.h("tr", { class: "click", id: "ev-" + e.id, "data-event": e.id, "data-local": "true" },
+      RT.h("td", { class: "mono nowrap" }, RT.fmtTime(e.ts, { sec: true })),
+      RT.h("td", {}, RT.h("span", { class: "sev " + e.sev_label }, e.sev_label)),
+      RT.h("td", { class: "muted" }, e.source_label),
+      RT.h("td", {}, e.summary, e.host ? RT.h("span", { class: "muted xs" }, "  @" + e.host) : null))));
+    document.getElementById("tcount").textContent = `${current.length.toLocaleString()} shown` + (current.length > shown.length ? ` (first ${shown.length} listed)` : "");
+    if (fit && current.length) tl.fit({ animation: false });
+  }
+  const byId = new Map(ALL.map((e) => [e.id, e]));
+  tl.on("select", (p) => {
+    const id = p.items[0];
+    if (!id) return;
+    RT.$$("#trows tr.sel").forEach((r) => r.classList.remove("sel"));
+    const row = document.getElementById("ev-" + id);
+    if (row) { row.classList.add("sel"); row.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    RT.openEvent(id);
+  });
+  tl.on("itemover", (p) => {
+    const e = byId.get(p.item);
+    if (!e) return;
+    RT.tip.show(p.event.clientX, p.event.clientY, [RT.h("b", {}, e.summary),
+      RT.h("div", { class: "k" }, RT.h("i", { style: { "--c": RT.sevColor(e.sev) } }), `${e.sev_label} · ${e.source_label}`),
+      RT.h("div", {}, RT.fmtTime(e.ts, { sec: true }) + " UTC")]);
+  });
+  tl.on("itemout", () => RT.tip.hide());
+  tbody.addEventListener("click", (ev) => {
+    const tr = ev.target.closest("tr[data-event]");
+    if (!tr) return;
+    const id = +tr.dataset.event;
+    RT.$$("#trows tr.sel").forEach((r) => r.classList.remove("sel"));
+    tr.classList.add("sel");
+    tl.setSelection([id], { focus: true, animation: { duration: 300 } });
+    RT.openEvent(id);
+  });
+  q.addEventListener("input", () => render(false));
+  RT.chipToggle(sevSeg, () => render(false), { multi: false });
+  RT.chipToggle(srcBox, () => render(false));
+  RT.$$("#twin [data-win]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.win === "all") return tl.fit({ animation: { duration: 400 } });
+    const w = wins[+b.dataset.win];
+    tl.setWindow(w.start + "Z", w.end + "Z", { animation: { duration: 400 } });
+  }));
+  render(true);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev %}
+{% block content %}
+{% set ov = overview %}
+<div class="page-head">
+  <div><h1>Evidence &amp; chain of custody</h1>
+    <div class="sub">Every file is hashed on acquisition, kept as a read-only copy, and every action is written to a hash-chained custody log.</div></div>
+  <span class="grow"></span>
+  <button class="btn primary" id="verify-all">{{ icon('fingerprint', 'sm') }}Verify all hashes</button>
+</div>
+
+<section class="card" style="margin-bottom:18px"><div class="facts four">
+  <div class="fact"><div class="l">{{ icon('archive', 'sm') }}Evidence items</div><div class="v">{{ ov.total }}</div><div class="s">{{ ov.roots }} acquired · {{ ov.derived }} recovered or extracted</div></div>
+  <div class="fact"><div class="l">{{ icon('disk', 'sm') }}Total size</div><div class="v">{{ ov.bytes|size }}</div><div class="s">working copies are read-only</div></div>
+  <div class="fact"><div class="l">{{ icon('link', 'sm') }}Custody entries</div><div class="v">{{ custody|length }}</div><div class="s">each chained to the previous by SHA-256</div></div>
+  <div class="fact"><div class="l">{{ icon('shield', 'sm') }}Custody chain</div>
+    <div class="v" id="chain-state" style="color:{{ 'var(--good)' if chain_ok else 'var(--bad)' }}">{{ 'Intact' if chain_ok else 'Broken' }}</div>
+    <div class="s" id="chain-sub">{{ 'no entry has been altered' if chain_ok else 'entry #' ~ broken ~ ' was altered' }}</div></div>
+</div></section>
+
+<div class="grid g-side">
+  <section class="card" style="overflow:hidden">
+    <div class="hd"><h2>Items</h2><span class="sub">click a file to see what it contained</span><span class="grow"></span><span class="small" id="verify-summary"></span></div>
+    <div class="bd flush"><div class="tbl-wrap tall"><table class="tbl">
+      <thead><tr><th>Name</th><th class="num">Size</th><th>SHA-256</th><th>Findings</th><th style="width:100px">Integrity</th></tr></thead>
+      <tbody>
+      {% for e, depth in ordered %}
+        <tr class="click" data-href="/case/{{ case.id }}/evidence/{{ e.id }}" data-eid="{{ e.id }}">
+          <td style="padding-left:{{ 12 + depth * 22 }}px"><span class="row" style="gap:7px">{% if depth %}<span class="faint">↳</span>{% endif %}{{ icon(e.kind|srcicon, 'sm') }}
+            <a href="/case/{{ case.id }}/evidence/{{ e.id }}" style="color:var(--ink)">{{ e.name }}</a></span>
+            <div class="xs muted" style="margin-left:{{ 22 if depth else 25 }}px">{{ e.kind|src }}{% if e.parent_id %} · {{ e.description|truncate(64, True, '…') }}{% endif %}
+              {% if e.id in errors %}<span class="tag warn" title="{{ errors[e.id].error }}">parse error</span>{% endif %}</div></td>
+          <td class="num small nowrap">{{ e.size|size }}</td>
+          <td><span class="row" style="gap:4px"><span class="mono xs" title="{{ e.sha256 }}">{{ e.sha256[:12] }}…</span>
+            <button class="copy" data-copy="{{ e.sha256 }}" title="Copy SHA-256" aria-label="Copy SHA-256">{{ icon('copy', 'sm') }}</button></span></td>
+          <td>{% set c = sev_by_ev.get(e.id) %}{% if c %}<span class="row" style="gap:4px">{% for lvl in [4, 3, 2, 1, 0] if c[lvl] %}<span class="sev {{ lvl|sev }}" title="{{ c[lvl] }} {{ lvl|sev }}" style="padding:0 7px 0 6px">{{ c[lvl] }}</span>{% endfor %}</span>{% endif %}</td>
+          <td class="nowrap"><span class="vcell pending" id="v-{{ e.id }}" title="Not verified in this session">–</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div></div>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="hd"><h2>Add evidence</h2></div>
+      <div class="bd">
+        <form id="upform" method="post" action="/case/{{ case.id }}/upload" enctype="multipart/form-data">
+          <input id="upfiles" type="file" name="files" multiple hidden>
+          <div id="drop" class="drop" role="button" tabindex="0">{{ icon('upload', 'lg') }}<div style="margin-top:6px"><b>Drop files here</b> or click to choose</div>
+            <div class="xs" style="margin-top:4px">.eml · auth.log · access.log · .pcap · .evtx · browser History · .plist · images · documents · .dd images</div></div>
+        </form>
+      </div>
+    </section>
+    <section class="card">
+      <div class="hd"><h2>Custody log</h2><span class="sub">newest first</span></div>
+      <div class="bd">
+        <div class="chain" id="chain">
+          {% for c in custody %}
+          {% set cls = 'acq' if c.action in ['acquired', 'case_opened'] else 'ok' if c.action in ['copy_verified', 'integrity_check'] else '' %}
+          <div class="lk {{ cls }} {{ 'hidden extra' if loop.index > 14 }}">
+            <span class="nd">{{ icon('archive' if c.action == 'acquired' else 'check' if cls == 'ok' else 'link') }}</span>
+            <div><div class="ttl">{{ c.action|replace('_', ' ')|capitalize }}{% if c.evidence_id %} <span class="muted small">· item #{{ c.evidence_id }}</span>{% endif %}</div>
+              <div class="dsc">{{ c.details }}</div>
+              <div class="h" title="{{ c.chain_hash }}">{{ c.ts|dt }} UTC · {{ c.actor }} · link {{ c.chain_hash[:10] }}…</div></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if custody|length > 14 %}<button class="btn sm" id="chain-more">Show all {{ custody|length }} entries</button>{% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const drop = document.getElementById("drop"), input = document.getElementById("upfiles"), form = document.getElementById("upform");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => { input.files = e.dataTransfer.files; form.submit(); });
+  drop.addEventListener("click", () => input.click());
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  input.addEventListener("change", () => form.submit());
+  document.querySelector("table.tbl tbody").addEventListener("click", (e) => {
+    if (e.target.closest("button, a")) return;
+    const tr = e.target.closest("tr[data-href]"); if (tr) location.href = tr.dataset.href;
+  });
+  const more = document.getElementById("chain-more");
+  if (more) more.addEventListener("click", () => { RT.$$("#chain .extra").forEach((x) => x.classList.remove("hidden")); more.remove(); });
+
+  const btn = document.getElementById("verify-all");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    const cells = RT.$$(".vcell");
+    cells.forEach((c) => { c.className = "vcell run"; c.replaceChildren(RT.icon("spinner", "sm"), "hashing…"); });
+    const r = await (await fetch(`/case/${RT.caseId()}/verify.json`, { method: "POST" })).json();
+    let bad = 0;
+    for (const [i, res] of r.results.entries()) {
+      await new Promise((ok) => setTimeout(ok, 55));
+      const c = document.getElementById("v-" + res.id);
+      if (!c) continue;
+      if (!res.ok) bad++;
+      c.className = "vcell " + (res.ok ? "ok" : "bad");
+      c.replaceChildren(RT.icon(res.ok ? "check" : "x", "sm"), res.ok ? "verified" : res.status.toLowerCase());
+      if (!res.ok) c.title = "Current SHA-256: " + res.actual;
+    }
+    const st = document.getElementById("chain-state");
+    st.textContent = r.chain_ok ? "Intact" : "Broken";
+    st.style.color = r.chain_ok ? "var(--good)" : "var(--bad)";
+    const sum = document.getElementById("verify-summary");
+    sum.className = "small status " + (bad ? "bad" : "good");
+    sum.replaceChildren(RT.icon(bad ? "shield-x" : "shield", "sm"), bad ? ` ${bad} item(s) changed since acquisition` : ` all ${r.results.length} match their acquisition hashes`);
+    RT.toast(bad ? "Tampering detected" : "All evidence verified");
+    btn.disabled = false;
+  });
+})();
+</script>
+{% endblock %}

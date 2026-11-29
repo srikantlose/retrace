@@ -1,0 +1,52 @@
+{% macro icon(name, cls="") -%}
+<svg class="i {{ cls }}" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS.get(name, ICONS['dot'])|safe }}</svg>
+{%- endmacro %}
+
+{% macro sev(s, cls="") -%}
+{%- set label = s|sev if s is number else s -%}
+<span class="sev {{ label }} {{ cls }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro ioc(value, type="", intel=False) -%}
+<button type="button" class="ioc {{ 'intel' if intel }}" data-ioc="{{ type or 'value' }}|{{ value }}" title="{{ value }} — open indicator">{{ value }}</button>
+{%- endmacro %}
+
+{# compact finding row (dict from insights.finding_dict) #}
+{% macro frow(f, show_tactic=True) -%}
+<div class="frow" data-finding="{{ f.id }}" tabindex="0" role="button" aria-label="{{ f.sev_label }}: {{ f.title }}">
+  <span class="sevbar {{ f.sev_label }}"></span>
+  <div class="grow">
+    <div class="t">{{ f.title }}</div>
+    <div class="m">
+      {{ sev(f.sev_label) }}
+      <span class="row" style="gap:5px">{{ icon(f.icon, 'sm') }}{{ f.source }}</span>
+      {% if show_tactic and f.tactic_name %}<span>· {{ f.tactic_name }}</span>{% endif %}
+      {% if f.ts_label %}<span>· {{ f.ts_label }}</span>{% endif %}
+    </div>
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro kv(rows) -%}
+<dl class="kv">{% for k, v in rows %}{% if v not in [None, '', []] %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}</dl>
+{%- endmacro %}
+
+{% macro stat(label, value, sub="", ic="") -%}
+<div class="fact"><div class="l">{% if ic %}<span class="ib">{{ icon(ic, 'sm') }}</span>{% endif %}{{ label }}</div><div class="v">{{ value }}</div>
+  {% if sub %}<div class="s" title="{{ sub }}">{{ sub }}</div>{% endif %}</div>
+{%- endmacro %}
+
+{# Single-series bar list: one hue, value at the tip. rows: dicts {label, value, icon?, href?, emph?, fmt?, attrs?} #}
+{% macro barlist(rows, label_w=170) -%}
+{%- set peak = (rows|map(attribute='value')|max) if rows else 1 -%}
+<div class="barlist">
+  {% for r in rows %}
+  {% if r.href %}<a class="r click" href="{{ r.href }}" style="grid-template-columns:minmax(0,{{ label_w }}px) minmax(0,1fr) auto;color:inherit;text-decoration:none">
+  {% else %}<div class="r {{ 'click' if r.ioc }}" {% if r.ioc %}data-ioc="{{ r.ioc }}" tabindex="0" role="button"{% endif %} style="grid-template-columns:minmax(0,{{ label_w }}px) minmax(0,1fr) auto">{% endif %}
+    <span class="lbl" title="{{ r.label }}">{% if r.icon %}{{ icon(r.icon, 'sm') }}{% endif %}{{ r.label }}</span>
+    <span class="track"><span class="fill {{ 'emph' if r.emph }}" style="width:0" data-animate-width="{{ (100 * r.value / (peak or 1))|round(1) }}%"></span></span>
+    <span class="val">{{ r.fmt if r.fmt else "{:,}".format(r.value) }}</span>
+  {% if r.href %}</a>{% else %}</div>{% endif %}
+  {% else %}<div class="muted small">No data</div>{% endfor %}
+</div>
+{%- endmacro %}

@@ -1,0 +1,46 @@
+{% from "_ui.html" import icon, sev, ioc, kv %}
+<div class="panel">
+  <div class="row wrap">{{ sev(e.severity, 'lg') }}<span class="tag">{{ icon(e.source|srcicon, 'sm') }}{{ e.source|src }}</span>
+    <span class="tag mono">{{ e.action }}</span></div>
+  <h1 style="font-size:18px">{{ e.summary }}</h1>
+  <div class="meta"><span>{{ icon('clock', 'sm') }}{{ e.ts|dt }} UTC</span>{% if e.host %}<span>{{ icon('server', 'sm') }}{{ e.host }}</span>{% endif %}</div>
+
+  {% set people = [] %}
+  {% if e.src_ip or e.dst_ip or e.user %}
+  <h3>Involved</h3>
+  <div class="chips">
+    {% if e.src_ip %}<span class="muted xs">from</span>{{ ioc(e.src_ip, 'ip') }}{% endif %}
+    {% if e.dst_ip %}<span class="muted xs">to</span>{{ ioc(e.dst_ip, 'ip') }}{% endif %}
+    {% if e.user %}<span class="muted xs">user</span>{{ ioc(e.user, 'user') }}{% endif %}
+  </div>
+  {% endif %}
+
+  {% if e.attack_ids %}
+  <h3>MITRE ATT&amp;CK</h3>
+  <div class="chips">{% for t in e.attack_ids %}<a class="tag" href="https://attack.mitre.org/techniques/{{ t|replace('.', '/') }}/" target="_blank" rel="noopener"><span class="tech">{{ t }}</span> {{ t|tname }}</a>{% endfor %}</div>
+  {% endif %}
+
+  {% if near %}
+  <h3>Related findings</h3>
+  <div class="flist" style="border:1px solid var(--line);border-radius:10px;overflow:hidden">
+    {% for f in near %}
+    <div class="frow" data-finding="{{ f.id }}" tabindex="0" role="button"><span class="sevbar {{ f.severity|sev }}"></span>
+      <div class="grow"><div class="t" style="font-size:13.5px">{{ f.title }}</div><div class="m">{{ sev(f.severity) }}<span>{{ f.analyzer|src }}</span></div></div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if e.details %}
+  <h3>Raw details</h3>
+  <dl class="kv">
+    {% for k, val in e.details.items() %}
+    <dt>{{ k }}</dt><dd class="{{ 'mono xs' if k in ['line', 'raw_path', 'sha256', 'url'] }}">{% if val is mapping or (val is iterable and val is not string) %}<code>{{ val|tojson }}</code>{% else %}{{ val }}{% endif %}</dd>
+    {% endfor %}
+  </dl>
+  {% endif %}
+
+  {% if ev %}
+  <h3>Evidence</h3>
+  <a class="row" href="/case/{{ case_id }}/evidence/{{ ev.id }}" style="gap:8px">{{ icon('archive', 'sm') }}<span>{{ ev.name }}</span></a>
+  {% endif %}
+</div>

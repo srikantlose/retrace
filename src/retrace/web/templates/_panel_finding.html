@@ -1,0 +1,55 @@
+{% from "_ui.html" import icon, sev, ioc %}
+<div class="panel">
+  <div class="row wrap">{{ sev(f.severity, 'lg') }}<span class="tag">{{ icon(f.analyzer|srcicon, 'sm') }}{{ f.analyzer|src }}</span>
+    {% if tactic %}<span class="tag accent">{{ tactic|tactic_name }}</span>{% endif %}</div>
+  <h1>{{ f.title }}</h1>
+  <div class="meta">
+    {% if f.first_seen %}<span>{{ icon('clock', 'sm') }}{{ f.first_seen|dt }}{% if f.last_seen and f.last_seen != f.first_seen %} → {{ f.last_seen|dt }}{% endif %} UTC</span>{% endif %}
+    <span title="How sure the analyzer is">{{ icon('target', 'sm') }}{{ (f.confidence * 100)|round|int }}% confidence</span>
+    {% if f.rule_id %}<span class="mono xs">{{ f.rule_id }}</span>{% endif %}
+  </div>
+
+  <div class="prose">{{ f.description|md }}</div>
+
+  {% if f.iocs %}
+  <h3>Indicators</h3>
+  <div class="chips">{% for i in f.iocs %}{{ ioc(i, ioc_types.get(i, ''), watch.get(i)) }}{% endfor %}</div>
+  {% endif %}
+
+  {% if f.attack_ids %}
+  <h3>MITRE ATT&amp;CK</h3>
+  <table class="tbl compact"><tbody>
+    {% for t in f.attack_ids %}
+    <tr><td class="mono nowrap" style="width:110px"><a href="https://attack.mitre.org/techniques/{{ t|replace('.', '/') }}/" target="_blank" rel="noopener">{{ t }}</a></td>
+      <td>{{ t|tname }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% endif %}
+
+  {% if ev %}
+  <h3>Evidence</h3>
+  <a class="row" href="/case/{{ case_id }}/evidence/{{ ev.id }}" style="gap:8px">{{ icon('archive', 'sm') }}<span>{{ ev.name }}</span>
+    <span class="muted xs mono">sha256 {{ ev.sha256[:16] }}…</span></a>
+  {% endif %}
+
+  {% if related %}
+  <h3>Around this time</h3>
+  <div class="mini-tl">
+    {% for e in related %}
+    <div class="ev click" data-event="{{ e.id }}" style="cursor:pointer" role="button" tabindex="0">
+      <span class="when">{{ e.ts|dt('%d %b %H:%M:%S') }}</span><span class="d" style="background:var(--sev-{{ e.severity|sev }})"></span>
+      <span>{{ e.summary }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% set any_rec = recs.containment or recs.eradication or recs.recovery %}
+  {% if any_rec %}
+  <h3>Recommended response</h3>
+  {% for phase, label in [("containment", "Contain"), ("eradication", "Eradicate"), ("recovery", "Recover")] %}
+    {% if recs[phase] %}<div style="margin-bottom:8px"><b class="small">{{ label }}</b>
+      <ul style="margin:4px 0 0;padding-left:18px">{% for r in recs[phase] %}<li class="small">{{ r.text }}</li>{% endfor %}</ul></div>{% endif %}
+  {% endfor %}
+  {% endif %}
+</div>

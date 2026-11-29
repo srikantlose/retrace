@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% from "_artifacts.html" import analysis_view, artifact_scripts %}
+{% block content %}
+<div class="page-head"><div><h1>Hosts &amp; logs</h1><div class="sub">Server logs, browser history, persistence and disk artefacts, one tab per source.</div></div></div>
+{% set present = sections|selectattr(3)|list %}
+{% if present %}
+<div class="tabs" role="tablist" data-tabs>
+  {% for key, label, ic, items in present %}
+  <button role="tab" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="tab-{{ key }}">{{ icon(ic, 'sm') }}{{ label }}{% if items|length > 1 %} <span class="muted">{{ items|length }}</span>{% endif %}</button>
+  {% endfor %}
+</div>
+{% for key, label, ic, items in present %}
+<div class="tabpanel {{ 'on' if loop.first }}" id="tab-{{ key }}">
+  {% for ev, a in items %}
+  <div class="row muted small" style="margin-bottom:10px">{{ icon('archive', 'sm') }}<a href="/case/{{ case.id }}/evidence/{{ ev.id }}">{{ ev.name }}</a></div>
+  <div style="margin-bottom:24px">{{ analysis_view(ev, a, []) }}</div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% else %}
+<section class="card pad empty">{{ icon('server', 'lg') }}<p>No host artefacts yet.</p></section>
+{% endif %}
+{% endblock %}
+{% block scripts %}{{ artifact_scripts() }}{% endblock %}

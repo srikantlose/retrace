@@ -1,0 +1,61 @@
+{% from "_ui.html" import icon, sev, ioc %}
+<div class="panel">
+  <div class="row wrap">
+    <span class="tag">{{ icon('globe' if type == 'domain' else 'user' if type == 'user' else 'hash' if type in ['sha256','md5','sha1'] else 'target', 'sm') }}{{ type }}</span>
+    {% if view and view.watchlist %}<span class="tag intel">{{ icon('radar', 'sm') }}Threat intel match</span>{% endif %}
+    {% if internal %}<span class="tag">Internal address</span>{% endif %}
+  </div>
+  <h1 class="mono wrap-any" style="font-size:19px">{{ value }}
+    <button class="copy" data-copy="{{ value }}" title="Copy" aria-label="Copy value">{{ icon('copy', 'sm') }}</button></h1>
+  {% if view and view.watchlist %}<p class="small"><b>Watchlist:</b> {{ view.watchlist }}</p>{% endif %}
+
+  {% if view %}
+  <div class="facts" style="border:1px solid var(--line);border-radius:10px;margin:12px 0 4px">
+    <div class="fact"><div class="l">Sightings</div><div class="v">{{ view.count }}</div><div class="s">across {{ view.evidence|length }} evidence item{{ 's' if view.evidence|length != 1 }}</div></div>
+    <div class="fact"><div class="l">Seen by</div><div class="v">{{ view.sources|length }}</div><div class="s">{{ view.sources|map('src')|join(' · ') }}</div></div>
+    <div class="fact"><div class="l">First seen</div><div class="v" style="font-size:17px">{{ view.first_seen|dt if view.first_seen else '—' }}</div></div>
+    <div class="fact"><div class="l">Last seen</div><div class="v" style="font-size:17px">{{ view.last_seen|dt if view.last_seen else '—' }}</div></div>
+  </div>
+  {% endif %}
+
+  {% if resolves %}
+  <h3>{{ 'Resolved to' if type == 'domain' else 'Domains resolving here' }}</h3>
+  <div class="chips">{% for r in resolves %}{{ ioc(r, 'ip' if type == 'domain' else 'domain') }}{% endfor %}</div>
+  {% endif %}
+
+  <h3>Findings referencing it ({{ findings|length }})</h3>
+  {% if findings %}
+  <div class="flist" style="border:1px solid var(--line);border-radius:10px;overflow:hidden">
+    {% for f in findings %}
+    <div class="frow" data-finding="{{ f.id }}" tabindex="0" role="button">
+      <span class="sevbar {{ f.severity|sev }}"></span>
+      <div class="grow"><div class="t" style="font-size:13.5px">{{ f.title }}</div>
+        <div class="m">{{ sev(f.severity) }}<span>{{ f.analyzer|src }}</span>{% if f.first_seen %}<span>· {{ f.first_seen|dts }}</span>{% endif %}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted small">Not referenced by any finding.</p>{% endif %}
+
+  {% if view and view.contexts %}
+  <h3>Where it appears</h3>
+  <ul class="small" style="margin:0;padding-left:18px">{% for c in view.contexts %}<li>{{ c }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if events %}
+  <h3>Timeline ({{ events|length }}{{ '+' if events|length == 40 }} events)</h3>
+  <div class="mini-tl">
+    {% for e in events %}
+    <div class="ev" data-event="{{ e.id }}" style="cursor:pointer" role="button" tabindex="0">
+      <span class="when">{{ e.ts|dt('%d %b %H:%M:%S') }}</span><span class="d" style="background:var(--sev-{{ e.severity|sev }})"></span><span>{{ e.summary }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p style="margin-top:10px"><a class="small" href="/case/{{ case_id }}/timeline?q={{ value|urlencode }}">Open in timeline {{ icon('arrow', 'sm') }}</a></p>
+  {% endif %}
+
+  {% if hits %}
+  <h3>Evidence</h3>
+  <div class="chips">{% for eid in hits|map(attribute='evidence_id')|unique %}
+    <a class="tag" href="/case/{{ case_id }}/evidence/{{ eid }}">{{ icon('archive', 'sm') }}{{ names.get(eid, eid) }}</a>{% endfor %}</div>
+  {% endif %}
+</div>

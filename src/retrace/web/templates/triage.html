@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% from "_artifacts.html" import triage_view %}
+{% block content %}
+<div class="page-head"><div><h1>Live triage</h1><div class="sub">Inspect the computer running this dashboard, read-only and without admin rights. The result is hashed and added to the case like any other evidence.</div></div></div>
+<section class="card pad" style="margin-bottom:20px">
+  <form method="post" action="/case/{{ case.id }}/triage/run" class="row wrap" id="triage-form">
+    <div class="grow">
+      <b>Collects</b> <span class="muted">running processes · network connections · autostart items (LaunchAgents / Run keys) · where each download came from (macOS quarantine, Windows Mark-of-the-Web) · suspicious shell commands</span>
+      <div class="xs muted" style="margin-top:6px">{{ icon('alert', 'sm') }} This shows real data from this computer. Try it once before presenting.</div>
+    </div>
+    <label class="row small" style="gap:6px"><input type="checkbox" name="browser_history" value="1"> include browser history</label>
+    <button class="btn primary" id="triage-run">{{ icon('bolt', 'sm') }}Run live triage</button>
+  </form>
+</section>
+{% for ev, a in items|reverse %}
+  <div class="row muted small" style="margin-bottom:10px">{{ icon('archive', 'sm') }}<a href="/case/{{ case.id }}/evidence/{{ ev.id }}">{{ ev.name }}</a>{% if loop.first %}<span class="tag accent">latest</span>{% endif %}</div>
+  {% if a.status == 'ok' %}{{ triage_view(ev, a.summary) }}{% else %}<section class="card pad">{{ a.error }}</section>{% endif %}
+  <div style="height:28px"></div>
+{% else %}
+<section class="card pad empty">{{ icon('bolt', 'lg') }}<p>No triage collected for this case yet.</p></section>
+{% endfor %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("triage-form").addEventListener("submit", () => {
+  const b = document.getElementById("triage-run"); b.disabled = true; b.replaceChildren(RT.icon("spinner", "sm"), " Collecting…");
+});
+</script>
+{% endblock %}

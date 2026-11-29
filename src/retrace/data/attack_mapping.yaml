@@ -1,0 +1,259 @@
+# MITRE ATT&CK (Enterprise) subset used by the analyzers, with response guidance.
+# The playbook entries feed the Containment / Eradication / Recovery section of
+# the incident report.
+tactics:
+  - {id: reconnaissance, name: Reconnaissance}
+  - {id: initial-access, name: Initial Access}
+  - {id: execution, name: Execution}
+  - {id: persistence, name: Persistence}
+  - {id: privilege-escalation, name: Privilege Escalation}
+  - {id: defense-evasion, name: Defense Evasion}
+  - {id: credential-access, name: Credential Access}
+  - {id: discovery, name: Discovery}
+  - {id: lateral-movement, name: Lateral Movement}
+  - {id: collection, name: Collection}
+  - {id: command-and-control, name: Command and Control}
+  - {id: exfiltration, name: Exfiltration}
+  - {id: impact, name: Impact}
+
+techniques:
+  T1595.002:
+    name: "Active Scanning: Vulnerability Scanning"
+    tactic: reconnaissance
+    containment: ["Block the scanning source at the perimeter firewall / WAF."]
+    eradication: []
+    recovery: ["Review exposed services and remove anything not required to be internet-facing."]
+  T1595.003:
+    name: "Active Scanning: Wordlist Scanning"
+    tactic: reconnaissance
+    containment: ["Rate-limit or block clients generating bursts of 404 responses."]
+    eradication: []
+    recovery: ["Remove backup files, admin panels and other content discovered by directory brute forcing."]
+  T1598.003:
+    name: "Phishing for Information: Spearphishing Link"
+    tactic: reconnaissance
+    containment: ["Force a password reset and revoke active sessions for any account whose credentials were submitted."]
+    eradication: ["Request takedown of the credential-harvesting page and block the domain on web proxies and DNS."]
+    recovery: ["Enforce phishing-resistant MFA (FIDO2 / passkeys) for affected users."]
+  T1566.001:
+    name: "Phishing: Spearphishing Attachment"
+    tactic: initial-access
+    containment: ["Purge the message from all mailboxes and block the sender domain at the mail gateway."]
+    eradication: ["Block the attachment hash on endpoint protection and the mail gateway."]
+    recovery: ["Run targeted phishing awareness for the recipients; review attachment-type filtering policy."]
+  T1566.002:
+    name: "Phishing: Spearphishing Link"
+    tactic: initial-access
+    containment: ["Purge the message from all mailboxes; block the linked domains on proxy and DNS."]
+    eradication: []
+    recovery: ["Enable URL rewriting / time-of-click protection on the mail gateway."]
+  T1190:
+    name: "Exploit Public-Facing Application"
+    tactic: initial-access
+    containment: ["Place the affected web application behind a WAF rule blocking the observed payloads, or take it offline."]
+    eradication: ["Patch the vulnerable code path (use parameterised queries) and remove any uploaded web shells."]
+    recovery: ["Rotate database credentials and review the database for unauthorised changes or data access."]
+  T1078:
+    name: "Valid Accounts"
+    tactic: initial-access
+    containment: ["Disable or reset the compromised account and terminate its sessions."]
+    eradication: ["Remove attacker-added SSH keys and credentials."]
+    recovery: ["Enforce MFA and key-based SSH authentication; disable password authentication for remote access."]
+  T1110.001:
+    name: "Brute Force: Password Guessing"
+    tactic: credential-access
+    containment: ["Block the source IP; enable account lockout / fail2ban on the targeted service."]
+    eradication: []
+    recovery: ["Disable SSH password authentication and restrict SSH to a management network or VPN."]
+  T1110.003:
+    name: "Brute Force: Password Spraying"
+    tactic: credential-access
+    containment: ["Block the source IP and reset passwords for any account that authenticated successfully from it."]
+    eradication: []
+    recovery: ["Enforce a banned-password list and MFA."]
+  T1204.001:
+    name: "User Execution: Malicious Link"
+    tactic: execution
+    containment: ["Block the clicked domain on proxy and DNS; check the endpoint for follow-on downloads."]
+    eradication: []
+    recovery: ["Reinforce reporting of suspicious links (one-click report button)."]
+  T1204.002:
+    name: "User Execution: Malicious File"
+    tactic: execution
+    containment: ["Isolate the endpoint from the network."]
+    eradication: ["Remove the dropped files and associated persistence; re-image if integrity cannot be assured."]
+    recovery: ["Restrict execution of unsigned or quarantined downloads (Gatekeeper / application control)."]
+  T1059.004:
+    name: "Command and Scripting Interpreter: Unix Shell"
+    tactic: execution
+    containment: ["Terminate attacker shell sessions and isolate the host."]
+    eradication: ["Review shell history and remove artefacts created by the attacker."]
+    recovery: []
+  T1059.001:
+    name: "Command and Scripting Interpreter: PowerShell"
+    tactic: execution
+    containment: ["Isolate the host and terminate malicious PowerShell processes."]
+    eradication: ["Remove downloaded payloads and persistence."]
+    recovery: ["Enable PowerShell script block logging and Constrained Language Mode."]
+  T1505.003:
+    name: "Server Software Component: Web Shell"
+    tactic: persistence
+    containment: ["Block access to the web shell path immediately."]
+    eradication: ["Delete the web shell, audit the upload directory and disable script execution in upload paths."]
+    recovery: ["Restore the web root from a known-good deployment."]
+  T1543.001:
+    name: "Create or Modify System Process: Launch Agent"
+    tactic: persistence
+    containment: ["Unload the Launch Agent (launchctl bootout) and isolate the Mac."]
+    eradication: ["Delete the plist and the referenced binary; check other users' LaunchAgents."]
+    recovery: ["Deploy an MDM profile restricting background items; monitor ~/Library/LaunchAgents."]
+  T1543.003:
+    name: "Create or Modify System Process: Windows Service"
+    tactic: persistence
+    containment: ["Stop and disable the service."]
+    eradication: ["Delete the service and its binary."]
+    recovery: ["Alert on new service creation (event 7045)."]
+  T1547.001:
+    name: "Boot or Logon Autostart Execution: Registry Run Keys"
+    tactic: persistence
+    containment: []
+    eradication: ["Remove the Run key value and referenced binary."]
+    recovery: ["Monitor Run / RunOnce keys."]
+  T1053.005:
+    name: "Scheduled Task/Job: Scheduled Task"
+    tactic: persistence
+    containment: ["Disable the scheduled task."]
+    eradication: ["Delete the task and its payload."]
+    recovery: []
+  T1136.001:
+    name: "Create Account: Local Account"
+    tactic: persistence
+    containment: ["Disable the attacker-created account."]
+    eradication: ["Delete the account and its home directory after preserving evidence."]
+    recovery: ["Alert on local account creation on servers."]
+  T1098:
+    name: "Account Manipulation"
+    tactic: persistence
+    containment: ["Remove unauthorised privileged group memberships."]
+    eradication: []
+    recovery: ["Review privileged group membership regularly."]
+  T1548.003:
+    name: "Abuse Elevation Control Mechanism: Sudo and Sudo Caching"
+    tactic: privilege-escalation
+    containment: ["Remove sudo rights from the compromised account."]
+    eradication: ["Review /etc/sudoers and /etc/sudoers.d for attacker changes."]
+    recovery: ["Require per-command sudo rules and log sudo usage centrally."]
+  T1036.008:
+    name: "Masquerading: Masquerade File Type"
+    tactic: defense-evasion
+    containment: ["Quarantine the masqueraded file."]
+    eradication: ["Delete the file after hashing and preserving a copy."]
+    recovery: []
+  T1027:
+    name: "Obfuscated Files or Information"
+    tactic: defense-evasion
+    containment: []
+    eradication: []
+    recovery: []
+  T1070.001:
+    name: "Indicator Removal: Clear Windows Event Logs"
+    tactic: defense-evasion
+    containment: ["Treat the host as compromised; collect remaining volatile evidence."]
+    eradication: []
+    recovery: ["Forward event logs to a central SIEM so local clearing does not destroy evidence."]
+  T1070.006:
+    name: "Indicator Removal: Timestomp"
+    tactic: defense-evasion
+    containment: []
+    eradication: []
+    recovery: []
+  T1003.008:
+    name: "OS Credential Dumping: /etc/passwd and /etc/shadow"
+    tactic: credential-access
+    containment: ["Assume all local password hashes are compromised."]
+    eradication: []
+    recovery: ["Rotate passwords for every local account on the host."]
+  T1003.001:
+    name: "OS Credential Dumping: LSASS Memory"
+    tactic: credential-access
+    containment: ["Isolate the host; assume credentials of logged-on users are compromised."]
+    eradication: []
+    recovery: ["Enable LSA protection / Credential Guard and rotate exposed credentials."]
+  T1552:
+    name: "Unsecured Credentials"
+    tactic: credential-access
+    containment: ["Reset any credential observed in cleartext."]
+    eradication: []
+    recovery: ["Enforce TLS for all authentication endpoints (HSTS, disable plain HTTP)."]
+  T1033:
+    name: "System Owner/User Discovery"
+    tactic: discovery
+    containment: []
+    eradication: []
+    recovery: []
+  T1046:
+    name: "Network Service Discovery"
+    tactic: discovery
+    containment: ["Isolate the scanning host."]
+    eradication: []
+    recovery: ["Segment workstation networks from server networks."]
+  T1074.001:
+    name: "Data Staged: Local Data Staging"
+    tactic: collection
+    containment: []
+    eradication: ["Remove staged archives after preservation."]
+    recovery: []
+  T1560.001:
+    name: "Archive Collected Data: Archive via Utility"
+    tactic: collection
+    containment: []
+    eradication: []
+    recovery: ["Determine the data contained in archives to scope notification obligations."]
+  T1071.001:
+    name: "Application Layer Protocol: Web Protocols"
+    tactic: command-and-control
+    containment: ["Block the C2 domain and IP on proxy, DNS and firewall."]
+    eradication: ["Identify and remove the beaconing implant on every host contacting the C2."]
+    recovery: ["Hunt across proxy logs for other hosts contacting the same infrastructure."]
+  T1071.004:
+    name: "Application Layer Protocol: DNS"
+    tactic: command-and-control
+    containment: ["Sinkhole the tunnelling domain at the internal resolver."]
+    eradication: []
+    recovery: ["Force all DNS through monitored resolvers; alert on high-entropy query names."]
+  T1568.002:
+    name: "Dynamic Resolution: Domain Generation Algorithms"
+    tactic: command-and-control
+    containment: ["Sinkhole generated domains at the resolver."]
+    eradication: []
+    recovery: []
+  T1105:
+    name: "Ingress Tool Transfer"
+    tactic: command-and-control
+    containment: ["Block the download source."]
+    eradication: ["Remove the transferred tooling."]
+    recovery: []
+  T1041:
+    name: "Exfiltration Over C2 Channel"
+    tactic: exfiltration
+    containment: ["Block the destination immediately."]
+    eradication: []
+    recovery: ["Determine what data was transferred and assess notification obligations."]
+  T1048:
+    name: "Exfiltration Over Alternative Protocol"
+    tactic: exfiltration
+    containment: ["Block outbound traffic to the destination and on unusual ports."]
+    eradication: []
+    recovery: ["Implement egress filtering and data-loss prevention monitoring."]
+  T1486:
+    name: "Data Encrypted for Impact"
+    tactic: impact
+    containment: ["Isolate affected systems immediately to stop spread."]
+    eradication: ["Identify and remove the ransomware binary and its persistence."]
+    recovery: ["Restore from offline backups after confirming the environment is clean."]
+  T1490:
+    name: "Inhibit System Recovery"
+    tactic: impact
+    containment: []
+    eradication: []
+    recovery: ["Verify backup integrity; protect backups from deletion by endpoint credentials."]

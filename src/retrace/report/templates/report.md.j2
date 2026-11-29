@@ -1,0 +1,104 @@
+# Incident Report: {{ case.name }}
+
+**CONFIDENTIAL — INCIDENT RESPONSE**
+
+| | |
+|---|---|
+| Case | `{{ case.id }}` |
+| Analyst | {{ case.analyst or "—" }} |
+| Generated | {{ generated_at|dt }} UTC |
+| Overall severity | **{{ risk.level|upper }}** (risk score {{ risk.score }}/100) |
+| Findings | {{ findings|length }} ({{ risk.histogram.critical }} critical, {{ risk.histogram.high }} high) |
+| Evidence items | {{ evidence|length }} ({{ event_count }} events) |
+
+## 1. Executive summary
+
+{% for p in summary %}
+{{ p }}
+
+{% endfor %}
+### Attack progression
+
+{% for step in progression %}
+{{ loop.index }}. **{{ step.tactic }}** — {{ step.title }} ({{ step.ts|dt }})
+{% endfor %}
+
+## 2. Scope and affected assets
+
+- Activity window: {{ scope.start|dt }} — {{ scope.end|dt }} UTC
+- Hosts: {% for h, n in scope.hosts %}`{{ h }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+- Accounts: {% for u in scope.users %}`{{ u }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+- Internal addresses: {% for ip in scope.internal_ips[:30] %}`{{ ip }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+
+## 3. Incident timeline
+
+| Time (UTC) | Severity | Source | Event |
+|---|---|---|---|
+{% for e in key_events %}
+| {{ e.ts|dt }} | {{ e.severity|sev }} | {{ e.source }} | {{ e.summary|replace("|", "\\|") }} |
+{% endfor %}
+
+## 4. Findings
+
+{% for f in findings %}
+### [{{ (f.severity|sev)|upper }}] {{ f.title }}
+
+*#{{ f.id }} · {{ f.analyzer }} · {{ f.rule_id }} · confidence {{ (f.confidence * 100)|round|int }}%{% if f.first_seen %} · {{ f.first_seen|dt }}{% endif %}{% if f.attack_ids %} · ATT&CK {{ f.attack_ids|join(", ") }}{% endif %}*
+
+{{ f.description }}
+
+{% endfor %}
+## 5. MITRE ATT&CK mapping
+
+| Tactic | Techniques |
+|---|---|
+{% for col in matrix if col.techniques %}
+| {{ col.name }} | {% for t in col.techniques %}{{ t.id }} {{ t.name }}{% if not loop.last %}; {% endif %}{% endfor %} |
+{% endfor %}
+
+## 6. Indicators of compromise
+
+| Type | Value | Sources | Threat intel |
+|---|---|---|---|
+{% for i in iocs %}
+| {{ i.type }} | `{{ i.value }}` | {{ i.sources|join(", ") }} | {{ i.watchlist or "" }} |
+{% endfor %}
+
+## 7. Root cause analysis
+
+{% for r in root_cause %}
+- {{ r }}
+{% endfor %}
+
+## 8. Containment, eradication and recovery
+
+{% for phase, title in [("containment", "Containment"), ("eradication", "Eradication"), ("recovery", "Recovery")] %}
+### {{ title }}
+
+{% for r in recommendations[phase] %}
+- {{ r.text }} ({{ r.techniques|join(", ") }})
+{% endfor %}
+
+{% endfor %}
+## 9. Lessons learned
+
+{% for l in lessons %}
+- {{ l }}
+{% endfor %}
+
+## 10. Evidence and chain of custody
+
+| # | Name | Type | Size | SHA-256 | Origin |
+|---|---|---|---|---|---|
+{% for e in evidence %}
+| {{ e.id }} | {{ e.name }} | {{ e.kind }} | {{ e.size|size }} | `{{ e.sha256 }}` | {% if e.parent_id %}derived from #{{ e.parent_id }}{% else %}acquired {{ e.acquired_at|dt }}{% endif %} |
+{% endfor %}
+
+Custody log: {{ custody|length }} entries; hash chain {{ "intact" if custody_ok else "BROKEN" }}.
+
+## 11. Analyst notes
+
+{{ case.notes or "No analyst notes recorded." }}

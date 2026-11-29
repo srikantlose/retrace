@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev, frow, stat, barlist %}
+{% block content %}
+{% set v = b.verdict %}{% set fx = b.facts %}
+
+{% set has_story = b.storyline.points|selectattr('sev', 'ge', 1)|list %}
+{% set snap = b.snapshot %}
+{% if not b.findings and not snap %}
+<section class="card pad empty">
+  <h2 style="margin-bottom:6px">This case has no findings yet</h2>
+  <p class="muted">Add evidence and Retrace will analyse it automatically.</p>
+  <a class="btn primary" href="/case/{{ case.id }}/evidence">{{ icon('upload', 'sm') }}Add evidence</a>
+</section>
+{% else %}
+
+<section class="card verdict" style="--vc: {{ 'var(--good)' if v.level == 'clear' else 'var(--sev-' ~ v.level ~ ')' }}">
+  <div class="lead">
+    <div class="row wrap">{{ sev(v.level, 'lg') }}<span class="muted small">Overall assessment · risk score {{ v.score }}/100</span></div>
+    <h1>{{ v.headline }}</h1>
+    {% if v.level == 'clear' %}
+    <div class="window">{{ icon('shield', 'sm') }}{{ v.note }}<span class="faint">·</span>{{ snap.platform }}<span class="faint">·</span>collected {{ snap.collected_at|dts }} UTC</div>
+    {% elif fx.start %}
+    <div class="window">{{ icon('clock', 'sm') }}{{ fx.start|dts }} → {{ fx.end|dts }} UTC<span class="faint">·</span>{{ fx.dwell }} of attacker activity</div>
+    {% endif %}
+    {% if v.impacts %}<div class="impacts">{% for i in v.impacts %}<span class="impact">{{ icon('alert', 'sm') }}{{ i[:1]|upper }}{{ i[1:] }}</span>{% endfor %}</div>{% endif %}
+    <div class="row wrap" style="margin-top:22px">
+      <a class="btn primary" href="/case/{{ case.id }}/timeline">{{ icon('clock', 'sm') }}Timeline</a>
+      <a class="btn" href="/case/{{ case.id }}/report">{{ icon('doc', 'sm') }}Incident report</a>
+    </div>
+  </div>
+  <div class="facts">
+    {% if v.level == 'clear' and snap %}
+    {{ stat("Running processes", snap.processes, (snap.flagged_processes ~ " flagged") if snap.flagged_processes else "none flagged", "cpu") }}
+    {{ stat("External connections", snap.external, (snap.listening ~ " listening sockets"), "network") }}
+    {{ stat("Autostart items", snap.autostart, (snap.flagged_autostart ~ " flagged") if snap.flagged_autostart else "none flagged", "lock") }}
+    {{ stat("Downloads checked", snap.downloads, (snap.downloads_traced ~ " traced to their source"), "download") }}
+    {% else %}
+    {{ stat("Attacker activity", fx.dwell, (fx.start|dts) ~ " → " ~ (fx.end|dts) if fx.start else "", "clock") }}
+    {{ stat("Systems affected", fx.systems|length, fx.systems|join(" · ") or "None identified", "server") }}
+    {{ stat("Accounts involved", fx.accounts|length, fx.accounts|join(" · ") or "None identified", "user") }}
+    {{ stat("Data exfiltrated", fx.exfil, "to " ~ fx.actors|join(", ") if fx.exfil_bytes and fx.actors else "Outbound transfers above 1 MB", "upload") }}
+    {% endif %}
+  </div>
+</section>
+
+{% if snap and v.level != 'clear' %}
+<section class="card" style="margin-top:18px"><div class="facts four">
+  {{ stat("Running processes", snap.processes, (snap.flagged_processes ~ " flagged") if snap.flagged_processes else "none flagged", "cpu") }}
+  {{ stat("External connections", snap.external, (snap.listening ~ " listening sockets"), "network") }}
+  {{ stat("Autostart items", snap.autostart, (snap.flagged_autostart ~ " flagged") if snap.flagged_autostart else "none flagged", "lock") }}
+  {{ stat("Downloads checked", snap.downloads, (snap.downloads_traced ~ " traced to their source"), "download") }}
+</div></section>
+{% endif %}
+
+{% if has_story %}
+<section class="card" style="margin-top:18px">
+  <div class="hd">
+    <div><h2>Attack storyline</h2><div class="sub">Each dot is a finding, placed by time and attack stage. Quiet hours are compressed.</div></div>
+    <span class="grow"></span>
+    <div class="legend" id="sl-legend"></div>
+    <button class="btn sm ghost" data-tableview="sl-table" aria-pressed="false">{{ icon('table', 'sm') }}Table</button>
+  </div>
+  <div class="bd">
+    <div id="storyline"></div>
+    {% if b.chapters %}
+    <div class="row wrap" style="margin-top:12px;gap:8px">
+      <span class="muted small">Chapters:</span>
+      {% for ch in b.chapters %}
+      <button class="chip" data-chapter="{{ loop.index0 }}" aria-pressed="false" title="{{ ch.start_label }} – {{ ch.end_label }} UTC{% if ch.systems %} · {{ ch.systems|join(', ') }}{% endif %} · {{ ch.findings|length }} findings">
+        <span class="n">{{ ch.n }}</span>{{ ch.title }}<span class="n">{{ ch.start_label }}</span></button>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="tableview" id="sl-table">
+      <div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Time (UTC)</th><th>Stage</th><th>Severity</th><th>Finding</th><th>Source</th></tr></thead><tbody>
+        {% for p in b.storyline.points %}<tr class="click" data-finding="{{ p.id }}"><td class="mono nowrap">{{ p.ts|dt }}</td><td>{{ p.tactic_name }}</td><td>{{ sev(p.sev_label) }}</td><td>{{ p.title }}</td><td class="muted">{{ p.source }}</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<div class="grid g-main" style="margin-top:18px">
+  <div class="stack">
+  {% if b.top %}
+  <section class="card">
+    <div class="hd"><h2>{{ 'Key findings' if v.level != 'clear' else 'Observations' }}</h2><span class="sub">most severe first</span><span class="grow"></span>
+      <a href="/case/{{ case.id }}/findings" class="small">All {{ v.total }} findings {{ icon('arrow', 'sm') }}</a></div>
+    <div class="bd flush"><div class="flist">{% for f in b.top %}{{ frow(f) }}{% endfor %}</div></div>
+  </section>
+  {% endif %}
+  {% if snap or not b.top %}
+  <section class="card">
+    <div class="hd"><h2>Recent activity</h2><span class="sub">logins, sudo, downloads, autostart items and anything flagged</span><span class="grow"></span>
+      <a href="/case/{{ case.id }}/timeline" class="small">Full timeline {{ icon('arrow', 'sm') }}</a></div>
+    <div class="bd flush"><div class="flist">
+      {% for e in b.recent_events %}
+      <div class="frow" data-event="{{ e.id }}" tabindex="0" role="button">
+        <span class="sevbar {{ e.sev_label }}"></span>
+        <div class="grow"><div class="t" style="font-size:13.5px">{{ e.summary }}</div>
+          <div class="m">{{ sev(e.sev_label) }}<span>{{ e.source_label }}</span><span>· {{ e.ts|dts }} UTC</span></div></div>
+      </div>
+      {% else %}<div class="empty small">No events yet.</div>{% endfor %}
+    </div></div>
+  </section>
+  {% endif %}
+  </div>
+  <div class="stack">
+    {% if b.findings %}
+    <section class="card">
+      <div class="hd"><h2>Severity</h2><span class="sub">{{ v.total }} findings · click a block to list them</span></div>
+      <div class="bd"><div id="segbar"></div></div>
+    </section>
+    {% endif %}
+    <section class="card">
+      <div class="hd"><h2>Attacker infrastructure</h2><span class="grow"></span>
+        <a class="small" href="/case/{{ case.id }}/iocs">All indicators {{ icon('arrow', 'sm') }}</a></div>
+      <div class="bd flush"><div class="flist">
+        {% for r in b.infra %}
+        <div class="frow" data-ioc="{{ r.type }}|{{ r.value }}" tabindex="0" role="button">
+          {{ icon('globe' if r.type == 'domain' else 'target') }}
+          <div class="grow"><div class="t mono" style="font-size:13.5px">{{ r.value }}</div>
+            <div class="m">{% if r.watchlist %}<span class="tag intel">{{ icon('radar', 'sm') }}Threat intel</span>{% endif %}
+              <span>{{ r.sources|length }} source{{ 's' if r.sources|length != 1 }}</span>{% if r.findings %}<span>· {{ r.findings }} findings</span>{% endif %}</div></div>
+        </div>
+        {% else %}<div class="empty small">No shared or watchlisted infrastructure.</div>{% endfor %}
+      </div></div>
+    </section>
+  </div>
+</div>
+
+{% if b.coverage|selectattr('count')|list %}
+<section class="card" style="margin-top:18px">
+  <div class="hd"><div><h2>MITRE ATT&amp;CK coverage</h2><div class="sub">Findings per tactic, in kill-chain order. Darker means more activity. Click a tactic for its techniques.</div></div></div>
+  <div class="bd">
+    <div class="coverage" id="coverage">
+      {% for t in b.coverage %}
+      <button type="button" class="l{{ t.level }}" data-tactic="{{ t.id }}" aria-pressed="false" title="{{ t.name }} — {{ t.plain }}">
+        <span class="tn">{{ t.name }}</span>
+        <span><span class="tc">{{ t.count or "–" }}</span>{% if t.techniques %}<small class="tt">{{ t.techniques|length }} technique{{ 's' if t.techniques|length != 1 }}</small>{% endif %}</span>
+      </button>
+      {% endfor %}
+    </div>
+    <div class="techlist" id="techlist"></div>
+  </div>
+</section>
+{% endif %}
+
+<div class="grid g2" style="margin-top:18px">
+  <section class="card">
+    <div class="hd"><h2>Evidence &amp; integrity</h2><span class="grow"></span><a class="small" href="/case/{{ case.id }}/evidence">Open {{ icon('arrow', 'sm') }}</a></div>
+    <div class="bd">
+      {% set ov = b.evidence %}
+      <p><b>{{ ov.total }}</b> items — {{ ov.roots }} acquired, {{ ov.derived }} recovered or extracted · {{ ov.bytes|size }}</p>
+      <div class="chips" style="margin-bottom:14px">{% for k, n in ov.kinds %}<span class="tag">{{ k }}{% if n > 1 %} ×{{ n }}{% endif %}</span>{% endfor %}</div>
+      <div class="row wrap">
+        <span class="status {{ 'good' if ov.chain_ok else 'bad' }}" id="integrity-status">{{ icon('shield' if ov.chain_ok else 'shield-x') }}
+          Custody chain {{ 'intact' if ov.chain_ok else 'broken' }} · {{ ov.custody_entries }} entries</span>
+        <span class="grow"></span>
+        <button class="btn sm" id="verify-now">{{ icon('fingerprint', 'sm') }}Verify hashes now</button>
+      </div>
+      <h3 class="kicker" style="margin:18px 0 10px">Recent custody activity</h3>
+      <div class="chain">
+        {% for c in ov.recent %}
+        <div class="lk {{ 'acq' if c.action in ['acquired', 'case_opened'] else 'ok' if c.action in ['copy_verified', 'integrity_check'] else '' }}">
+          <span class="nd">{{ icon('archive' if c.action == 'acquired' else 'check' if c.action in ['copy_verified', 'integrity_check'] else 'link') }}</span>
+          <div><div class="ttl">{{ c.action|replace('_', ' ')|capitalize }}</div><div class="dsc">{{ c.details|truncate(110, True, '…') }}</div>
+            <div class="h">{{ c.ts|dts }} UTC · {{ c.actor }}</div></div></div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="hd"><h2>Findings by source</h2><span class="sub">which evidence produced them</span></div>
+    <div class="bd">
+      {% set rows = [] %}{% for r in b.by_source %}{% set _ = rows.append({'label': r.label, 'value': r.count, 'icon': r.icon, 'href': '/case/' ~ case.id ~ '/findings?source=' ~ r.analyzer}) %}{% endfor %}
+      {{ barlist(rows, 170) }}
+    </div>
+  </section>
+</div>
+{% endif %}
+
+<script type="application/json" id="data-storyline">{{ b.storyline|tojson }}</script>
+<script type="application/json" id="data-coverage">{{ b.coverage|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+{% if b.findings or b.snapshot %}
+<script>
+(function () {
+  const data = JSON.parse(document.getElementById("data-storyline").textContent);
+  const wins = {{ b.windows|tojson }};
+  const counts = {{ b.verdict.histogram|tojson }};
+  const slEl = document.getElementById("storyline");
+  const sl = slEl ? RT.storyline(slEl, data, { minSev: 1, chapters: wins }) : { toggle() {}, setWindow() {} };
+  if (slEl) RT.sevLegend(document.getElementById("sl-legend"), counts, (k) => sl.toggle(k));
+  // chapters: hover previews the window, click pins it
+  let pinned = null;
+  const win = (i) => [wins[i].start, wins[i].end, `Chapter ${i + 1} · ${wins[i].title}`];
+  RT.$$("[data-chapter]").forEach((chip) => {
+    const i = +chip.dataset.chapter;
+    chip.addEventListener("mouseenter", () => { if (pinned === null) sl.setWindow(win(i)); });
+    chip.addEventListener("mouseleave", () => { if (pinned === null) sl.setWindow(null); });
+    chip.addEventListener("click", () => {
+      pinned = pinned === i ? null : i;
+      RT.$$("[data-chapter]").forEach((c) => c.setAttribute("aria-pressed", String(+c.dataset.chapter === pinned)));
+      sl.setWindow(pinned === null ? null : win(i));
+    });
+  });
+  const sevs = [["critical", "--sev-critical"], ["high", "--sev-high"], ["medium", "--sev-medium"], ["low", "--sev-low"], ["info", "--sev-info"]];
+  if (document.getElementById("segbar")) RT.segbar(document.getElementById("segbar"), sevs.map(([k, c]) => ({ label: k[0].toUpperCase() + k.slice(1), value: counts[k] || 0, color: c,
+    href: `/case/${RT.caseId()}/findings?sev=${k}` })));
+
+  // ATT&CK coverage: click a tactic to list its techniques and jump to findings
+  const cov = JSON.parse(document.getElementById("data-coverage").textContent);
+  const list = document.getElementById("techlist");
+  RT.$$("#coverage button").forEach((btn) => btn.addEventListener("click", () => {
+    const on = btn.getAttribute("aria-pressed") !== "true";
+    RT.$$("#coverage button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    btn.setAttribute("aria-pressed", String(on));
+    list.classList.toggle("open", on);
+    if (!on) return;
+    const t = cov.find((c) => c.id === btn.dataset.tactic);
+    list.replaceChildren(RT.h("div", { class: "row wrap", style: { marginBottom: "8px" } },
+        RT.h("b", {}, t.name), RT.h("span", { class: "muted small" }, "— " + t.plain), RT.h("span", { class: "grow" }),
+        t.count ? RT.h("a", { class: "small", href: `/case/${RT.caseId()}/findings?tactic=${t.id}` }, "Show findings →") : null),
+      t.techniques.length ? RT.h("table", { class: "tbl compact" }, RT.h("tbody", {}, t.techniques.map((x) => RT.h("tr", {},
+        RT.h("td", { class: "mono nowrap", style: { width: "110px" } }, RT.h("a", { href: "https://attack.mitre.org/techniques/" + x.id.replace(".", "/") + "/", target: "_blank", rel: "noopener" }, x.id)),
+        RT.h("td", {}, x.name), RT.h("td", { class: "right" }, RT.h("span", { class: "sev " + RT.SEV[x.max_sev] }, RT.SEV[x.max_sev])),
+        RT.h("td", { class: "right muted nowrap" }, `${x.count} finding${x.count === 1 ? "" : "s"}`)))))
+      : RT.h("p", { class: "muted" }, "No activity observed for this tactic."));
+  }));
+
+  // verify hashes from the briefing
+  const vb = document.getElementById("verify-now");
+  if (vb) vb.addEventListener("click", async () => {
+    vb.disabled = true;
+    const r = await (await fetch(`/case/${RT.caseId()}/verify.json`, { method: "POST" })).json();
+    vb.disabled = false;
+    const bad = r.results.filter((x) => !x.ok).length;
+    const st = document.getElementById("integrity-status");
+    st.className = "status " + (bad || !r.chain_ok ? "bad" : "good");
+    st.replaceChildren(RT.icon(bad || !r.chain_ok ? "shield-x" : "shield"),
+      bad ? ` ${bad} item(s) failed verification` : ` All ${r.results.length} items match their acquisition hashes · custody chain ${r.chain_ok ? "intact" : "BROKEN"}`);
+    RT.toast(bad ? "Integrity check failed" : "Integrity verified");
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% from "_ui.html" import icon %}
+{% set bad = results|rejectattr("ok")|list %}
+<div class="card pad">
+  {% if not bad and chain_ok %}
+  <span class="status good">{{ icon('shield') }}All {{ results|length }} evidence items match their acquisition hashes. Custody chain intact.</span>
+  {% else %}
+  <span class="status bad">{{ icon('shield-x') }}{{ bad|length }} item(s) failed verification{% if not chain_ok %}; custody chain BROKEN{% endif %}.</span>
+  <table class="tbl compact" style="margin-top:8px"><thead><tr><th>Evidence</th><th>Expected</th><th>Actual</th><th>Status</th></tr></thead><tbody>
+    {% for r in bad %}<tr><td>{{ r.evidence.name }}</td><td class="mono">{{ r.evidence.sha256[:20] }}…</td><td class="mono">{{ (r.actual or '')[:20] }}…</td><td>{{ r.status }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+</div>

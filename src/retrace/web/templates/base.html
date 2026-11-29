@@ -1,0 +1,66 @@
+{% from "_ui.html" import icon %}<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% if case %}{{ case.name }} · {% endif %}Retrace{% endblock %}</title>
+<script>(function(){try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("rt-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}})();</script>
+<link rel="preload" href="/static/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='8' fill='%230f5f6e'/%3E%3Cpath d='M25.5 13.2Q18.6 5.2 10.6 11.6M10.1 7.6l.5 4 3.9-.9' fill='none' stroke='%23d9a021' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M9.5 24.5L17 18.2l7.5 4.6' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='9.5' cy='24.5' r='2.7'/%3E%3Ccircle cx='17' cy='18.2' r='2.7'/%3E%3Ccircle cx='24.5' cy='22.8' r='2.7'/%3E%3C/g%3E%3C/svg%3E">
+<script>window.RT_ICONS = {{ ICONS_JSON|safe }};</script>
+{% block head %}{% endblock %}
+</head>
+<body data-case="{{ case.id if case else '' }}">
+<div class="shell">
+  <aside class="rail" aria-label="Navigation">
+    <a class="brand" href="/">{{ LOGO|safe }}<span><b>Retrace</b><small>Forensics &amp; incident response</small></span></a>
+    <nav class="nav">
+      {% if case %}
+      <a href="/case/{{ case.id }}" class="{{ 'active' if active == 'brief' }}">{{ icon('brief') }}Briefing</a>
+      <div class="group">Investigate</div>
+      <a href="/case/{{ case.id }}/timeline" class="{{ 'active' if active == 'timeline' }}">{{ icon('clock') }}Timeline</a>
+      <a href="/case/{{ case.id }}/findings" class="{{ 'active' if active == 'findings' }}">{{ icon('flag') }}Findings
+        <span class="count {{ 'hot' if n_critical }}" title="{{ n_critical }} critical">{{ n_findings }}</span></a>
+      <a href="/case/{{ case.id }}/graph" class="{{ 'active' if active == 'graph' }}">{{ icon('graph') }}Attack graph</a>
+      <a href="/case/{{ case.id }}/iocs" class="{{ 'active' if active == 'iocs' }}">{{ icon('target') }}Indicators</a>
+      <div class="group">Artifacts</div>
+      <a href="/case/{{ case.id }}/email" class="{{ 'active' if active == 'email' }}">{{ icon('mail') }}E-mail</a>
+      <a href="/case/{{ case.id }}/network" class="{{ 'active' if active == 'network' }}">{{ icon('network') }}Network</a>
+      <a href="/case/{{ case.id }}/hosts" class="{{ 'active' if active == 'hosts' }}">{{ icon('server') }}Hosts &amp; logs</a>
+      <a href="/case/{{ case.id }}/map" class="{{ 'active' if active == 'map' }}">{{ icon('pin') }}Geolocation</a>
+      <a href="/case/{{ case.id }}/triage" class="{{ 'active' if active == 'triage' }}">{{ icon('bolt') }}Live triage</a>
+      <div class="group">Case file</div>
+      <a href="/case/{{ case.id }}/evidence" class="{{ 'active' if active == 'evidence' }}">{{ icon('archive') }}Evidence &amp; custody</a>
+      <a href="/case/{{ case.id }}/report" class="{{ 'active' if active == 'report' }}">{{ icon('doc') }}Incident report</a>
+      {% else %}
+      <a href="/" class="active">{{ icon('archive') }}Cases</a>
+      {% endif %}
+    </nav>
+    <div class="foot">
+      <button class="btn icon ghost" data-action="theme" title="Toggle theme (T)" aria-label="Toggle theme"><span data-theme-icon>{{ icon('moon') }}</span></button>
+      <button class="btn icon ghost" data-action="keys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">{{ icon('keyboard') }}</button>
+      <span class="grow"></span><span>v{{ version }}</span>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs grow">
+        <a href="/">Cases</a>
+        {% if case %}{{ icon('next', 'sm') }}<b title="{{ case.name }}">{{ case.name }}</b>
+          {% if risk and risk.total %}<span class="sev {{ risk.level }}" style="margin-left:4px">{{ risk.level }}</span>{% endif %}{% endif %}
+      </div>
+      <button class="searchbox" data-action="palette" aria-label="Search (Ctrl+K)">{{ icon('search', 'sm') }}<span>Search findings, indicators…</span><kbd>Ctrl K</kbd></button>
+      <button class="btn icon" data-action="fullscreen" title="Full screen (F)" aria-label="Full screen">{{ icon('expand') }}</button>
+    </header>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script src="/static/core.js?v={{ version }}"></script>
+<script src="/static/charts.js?v={{ version }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

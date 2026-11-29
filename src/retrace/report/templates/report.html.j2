@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident Report — {{ case.name }}</title>
+<style>
+  :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --soft:#f8fafc; --accent:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); margin: 0; background: #fff; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 48px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 19px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 6px 0 10px; }
+  code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f1f5f9;
+         padding: 1px 4px; border-radius: 3px; word-break: break-all; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase;
+       letter-spacing: .04em; }
+  .meta { color: var(--muted); }
+  .classification { display:inline-block; font-weight:700; font-size:11px; letter-spacing:.12em; padding:3px 8px;
+                    border:1.5px solid #b91c1c; color:#b91c1c; border-radius:3px; margin-bottom:14px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 20px 0; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .kpi b { display: block; font-size: 24px; line-height: 1.2; }
+  .kpi span { color: var(--muted); font-size: 12px; }
+  .sev { display: inline-block; min-width: 64px; text-align: center; color: #fff; font-size: 11px; font-weight: 700;
+         text-transform: uppercase; border-radius: 4px; padding: 2px 6px; letter-spacing: .03em; }
+  .finding { border: 1px solid var(--line); border-left: 4px solid; border-radius: 6px; padding: 10px 14px;
+             margin: 10px 0; break-inside: avoid; }
+  .finding h3 { margin: 4px 0; }
+  .finding .tags { color: var(--muted); font-size: 12px; }
+  .matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .tactic { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--soft); }
+  .tactic h4 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+  .tech { font-size: 11.5px; color: #fff; border-radius: 4px; padding: 4px 6px; margin-bottom: 4px; }
+  .tech small { opacity: .85; }
+  .tactic.empty { opacity: .45; }
+  ol.prog { padding-left: 20px; }
+  ol.prog li { margin: 4px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .notes { white-space: pre-wrap; border: 1px dashed var(--line); padding: 12px; border-radius: 6px; background: var(--soft); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc ol { columns: 2; margin: 6px 0; }
+  @media print {
+    main { padding: 0; max-width: none; }
+    h2 { break-after: avoid; }
+    .finding, tr { break-inside: avoid; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="classification">CONFIDENTIAL — INCIDENT RESPONSE</div>
+  <h1>Incident Report: {{ case.name }}</h1>
+  <div class="meta">Case <code>{{ case.id }}</code> · Analyst {{ case.analyst or "—" }} · Opened {{ case.created_at|dt }} UTC ·
+    Report generated {{ generated_at|dt }} UTC · Retrace {{ tool_version }}</div>
+  {% if case.description %}<p>{{ case.description }}</p>{% endif %}
+
+  <div class="kpis">
+    <div class="kpi"><b style="color: {{ sev_colors.get(risk.level, '#334155') }}">{{ risk.level|upper }}</b><span>Overall severity</span></div>
+    <div class="kpi"><b>{{ risk.score }}/100</b><span>Risk score</span></div>
+    <div class="kpi"><b>{{ findings|length }}</b><span>Findings ({{ risk.histogram.critical }} critical)</span></div>
+    <div class="kpi"><b>{{ evidence|length }}</b><span>Evidence items · {{ event_count }} events</span></div>
+  </div>
+
+  <nav class="toc"><strong>Contents</strong>
+    <ol>
+      <li><a href="#summary">Executive summary</a></li>
+      <li><a href="#scope">Scope and affected assets</a></li>
+      <li><a href="#timeline">Incident timeline</a></li>
+      <li><a href="#findings">Findings</a></li>
+      <li><a href="#attack">MITRE ATT&amp;CK mapping</a></li>
+      <li><a href="#iocs">Indicators of compromise</a></li>
+      <li><a href="#rootcause">Root cause analysis</a></li>
+      <li><a href="#response">Containment, eradication and recovery</a></li>
+      <li><a href="#lessons">Lessons learned</a></li>
+      <li><a href="#evidence">Evidence and chain of custody</a></li>
+      <li><a href="#notes">Analyst notes</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="summary">1. Executive summary</h2>
+  {% for p in summary %}<p>{{ p|mdi|safe }}</p>{% endfor %}
+  <div class="grid2">
+    <div>
+      <h3>Attack progression</h3>
+      <ol class="prog">
+        {% for step in progression %}
+        <li><strong>{{ step.tactic }}</strong> — {{ step.title }} <span class="meta">({{ step.ts|dt }})</span></li>
+        {% endfor %}
+      </ol>
+    </div>
+    <div>
+      <h3>Findings by severity</h3>
+      {{ severity_svg|safe }}
+    </div>
+  </div>
+
+  <h2 id="scope">2. Scope and affected assets</h2>
+  <table>
+    <tr><th style="width:200px">Activity window</th><td>{{ scope.start|dt }} — {{ scope.end|dt }} UTC</td></tr>
+    <tr><th>Hosts</th><td>{% for h, n in scope.hosts %}<code>{{ h }}</code> ({{ n }} events){% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+    <tr><th>Accounts involved</th><td>{% for u in scope.users %}<code>{{ u }}</code>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+    <tr><th>Internal addresses</th><td>{% for ip in scope.internal_ips[:30] %}<code>{{ ip }}</code>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+    <tr><th>Evidence sources</th><td>{{ evidence|selectattr("parent_id", "none")|map(attribute="kind")|unique|join(", ") }}</td></tr>
+  </table>
+
+  <h2 id="timeline">3. Incident timeline</h2>
+  <p class="meta">Events of medium severity or higher ({{ key_events|length }} of {{ event_count }} total). All times UTC.</p>
+  <table>
+    <tr><th style="width:150px">Time</th><th style="width:80px">Severity</th><th style="width:90px">Source</th><th>Event</th></tr>
+    {% for e in key_events %}
+    <tr><td>{{ e.ts|dt }}</td><td><span class="sev" style="background: {{ sev_colors[e.severity|sev] }}">{{ e.severity|sev }}</span></td>
+      <td>{{ e.source }}</td><td>{{ e.summary }}{% if e.attack_ids %} <span class="meta">[{{ e.attack_ids|join(", ") }}]</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2 id="findings">4. Findings</h2>
+  {% for f in findings %}
+  {% set sev = f.severity|sev %}
+  <div class="finding" style="border-left-color: {{ sev_colors[sev] }}">
+    <span class="sev" style="background: {{ sev_colors[sev] }}">{{ sev }}</span>
+    <span class="tags">#{{ f.id }} · {{ f.analyzer }}{% if f.rule_id %} · {{ f.rule_id }}{% endif %} · confidence {{ (f.confidence * 100)|round|int }}%
+      {% if f.first_seen %} · {{ f.first_seen|dt }}{% endif %}</span>
+    <h3>{{ f.title }}</h3>
+    {{ f.description|md }}
+    {% if f.attack_ids %}<div class="tags">ATT&amp;CK: {{ f.attack_ids|join(", ") }}</div>{% endif %}
+    {% if f.iocs %}<div class="tags">Indicators: {% for i in f.iocs[:8] %}<code>{{ i }}</code> {% endfor %}</div>{% endif %}
+  </div>
+  {% endfor %}
+
+  <h2 id="attack">5. MITRE ATT&amp;CK mapping</h2>
+  <div class="matrix">
+    {% for col in matrix %}
+    <div class="tactic {% if not col.techniques %}empty{% endif %}">
+      <h4>{{ col.name }}</h4>
+      {% for t in col.techniques %}
+      <div class="tech" style="background: {{ sev_colors[t.max_severity|sev] }}"><strong>{{ t.id }}</strong><br><small>{{ t.name }}</small></div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2 id="iocs">6. Indicators of compromise</h2>
+  <p class="meta">{{ iocs|length }} pivot indicators (seen by several analyzers or on the watchlist) out of {{ ioc_total }} extracted. The full list is available as CSV export.</p>
+  <table>
+    <tr><th>Type</th><th>Value</th><th>Sources</th><th>First seen</th><th>Threat intel</th></tr>
+    {% for i in iocs %}
+    <tr><td>{{ i.type }}</td><td><code>{{ i.value }}</code></td><td>{{ i.sources|join(", ") }}</td>
+      <td>{{ i.first_seen[:19]|replace("T", " ") if i.first_seen else "—" }}</td><td>{{ i.watchlist or "" }}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2 id="rootcause">7. Root cause analysis</h2>
+  <ul>{% for r in root_cause %}<li>{{ r|mdi|safe }}</li>{% endfor %}</ul>
+
+  <h2 id="response">8. Containment, eradication and recovery</h2>
+  {% for phase, title in [("containment", "Containment"), ("eradication", "Eradication"), ("recovery", "Recovery")] %}
+  <h3>{{ title }}</h3>
+  <ul>
+    {% for r in recommendations[phase] %}<li>{{ r.text }} <span class="meta">({{ r.techniques|join(", ") }})</span></li>
+    {% else %}<li class="meta">No specific actions derived.</li>{% endfor %}
+  </ul>
+  {% endfor %}
+
+  <h2 id="lessons">9. Lessons learned</h2>
+  <ul>{% for l in lessons %}<li>{{ l }}</li>{% endfor %}</ul>
+
+  <h2 id="evidence">10. Evidence and chain of custody</h2>
+  <table>
+    <tr><th>#</th><th>Name</th><th>Type</th><th>Size</th><th>SHA-256</th><th>Origin</th></tr>
+    {% for e in evidence %}
+    <tr><td>{{ e.id }}</td><td>{{ e.name }}</td><td>{{ e.kind }}</td><td>{{ e.size|size }}</td><td><code>{{ e.sha256 }}</code></td>
+      <td>{% if e.parent_id %}derived from #{{ e.parent_id }}{% else %}acquired {{ e.acquired_at|dt }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <p>Custody log: {{ custody|length }} entries, hash chain <strong>{{ "intact" if custody_ok else "BROKEN at entry #" ~ custody_broken }}</strong>.</p>
+  <table>
+    <tr><th style="width:150px">Time (UTC)</th><th>Actor</th><th>Action</th><th>Evidence</th><th>Details</th></tr>
+    {% for c in custody %}
+    <tr><td>{{ c.ts|dt }}</td><td>{{ c.actor }}</td><td>{{ c.action }}</td><td>{{ c.evidence_id or "" }}</td><td>{{ c.details }}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2 id="notes">11. Analyst notes</h2>
+  <div class="notes">{{ case.notes or "No analyst notes recorded." }}</div>
+
+  <footer>Generated by Retrace {{ tool_version }} on {{ generated_at|dt }} UTC. Report structure follows NIST SP 800-61
+    (Computer Security Incident Handling Guide). Severity and confidence values are analytic judgements and should be reviewed
+    before the report is distributed.</footer>
+</main>
+</body>
+</html>

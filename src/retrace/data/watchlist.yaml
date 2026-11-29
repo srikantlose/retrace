@@ -1,0 +1,18 @@
+# Threat-intelligence watchlist. Indicators listed here are flagged wherever they
+# appear in a case. Copy this file to ~/.retrace/watchlist.yaml (or
+# $RETRACE_HOME/watchlist.yaml) to maintain your own list; `retrace watchlist add`
+# writes to that location.
+ips:
+  - value: 203.0.113.45
+    description: "AcmeSync loader C2 / brute-force infrastructure (intel feed 2026-11)"
+  - value: 198.51.100.23
+    description: "Known web scanner (opportunistic recon)"
+domains:
+  - value: cdn-acmesync.example
+    description: "AcmeSync loader C2 domain"
+  - value: acme-c0rp.example
+    description: "Credential-phishing lookalike of acme-corp.example"
+hashes: []
+emails:
+  - value: it-helpdesk@acme-c0rp.example
+    description: "Phishing sender"

@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev %}
+{% block head %}<script src="/static/vendor/vis-network.min.js"></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Attack graph</h1><div class="sub">Findings joined by the indicators they share: IPs, domains, accounts and file hashes. Shared infrastructure is what turns separate alerts into one intrusion.</div></div>
+</div>
+<div class="toolbar">
+  <div class="seg" id="gsev" role="group" aria-label="Minimum severity">
+    <button data-value="medium" aria-pressed="false">Medium +</button><button data-value="high" aria-pressed="true">High +</button><button data-value="critical" aria-pressed="false">Critical</button>
+  </div>
+  <div class="seg" id="glayout" role="group" aria-label="Layout">
+    <button data-value="organic" aria-pressed="true">Clustered</button><button data-value="chain" aria-pressed="false">Kill-chain order</button>
+  </div>
+  <button class="chip" id="gioc" aria-pressed="true">{{ icon('target', 'sm') }}Show indicators</button>
+  <span class="grow"></span>
+  <input type="search" id="gfind" placeholder="Find a node…" aria-label="Find a node" style="width:220px">
+  <button class="btn sm" id="gfit">{{ icon('expand', 'sm') }}Fit</button>
+</div>
+<div class="graphwrap">
+  <section class="card" style="overflow:hidden"><div id="graph" role="application" aria-label="Attack graph"></div>
+    <div id="board" class="board" hidden aria-label="Findings by attack stage"></div></section>
+  <section class="card" id="gside" style="align-self:start">
+    <div class="hd"><h2 id="gside-title">How it connects</h2></div>
+    <div class="bd" id="gside-body">
+      <p class="muted small">Click a finding or an indicator to highlight everything connected to it.</p>
+      {% for c in chains[:3] %}
+      <div style="margin:14px 0 6px" class="row wrap"><b>Chain {{ loop.index }}</b>{{ sev(c.max_severity) }}<span class="muted small">{{ c.size }} findings</span></div>
+      <div class="chips" style="margin-bottom:8px">{% for p in c.pivots[:6] %}<button class="ioc" data-ioc="value|{{ p }}">{{ p }}</button>{% endfor %}</div>
+      {% endfor %}
+      <div class="legend" style="margin-top:16px">
+        {% for s in ["critical", "high", "medium"] %}<span class="row" style="gap:6px"><span class="sw sq" style="--c:var(--sev-{{ s }})"></span>{{ s|capitalize }} finding</span>{% endfor %}
+        <span class="row" style="gap:6px"><span class="sw" style="--c:var(--accent)"></span>Shared indicator</span>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const el = document.getElementById("graph");
+  let net = null, data = null, nodes = null, edges = null, selected = null;
+  const side = document.getElementById("gside-body"), sideTitle = document.getElementById("gside-title");
+  const initialSide = side.innerHTML;
+
+  function theme() {
+    return { surface: RT.css("--surface"), ink: RT.css("--ink"), muted: RT.css("--muted"), line: RT.css("--line-strong"),
+      accent: RT.css("--accent"), faint: RT.css("--faint"), canvas: RT.css("--surface-2") };
+  }
+  function style(n, th, dim) {
+    if (n.kind === "finding") {
+      const c = RT.sevColor(n.sev);
+      return { shape: "box", label: n.label, color: { background: dim ? th.surface : th.surface, border: dim ? th.line : c,
+          highlight: { background: th.surface, border: th.ink }, hover: { background: th.canvas, border: c } },
+        borderWidth: 2, borderWidthSelected: 3, font: { color: dim ? th.faint : th.ink, size: 13, face: "Plex, sans-serif", multi: false },
+        margin: { top: 8, bottom: 8, left: 10, right: 10 }, shapeProperties: { borderRadius: 6 }, widthConstraint: { maximum: 210 } };
+    }
+    return { shape: "dot", size: 7, label: n.label, color: { background: dim ? th.line : th.accent, border: th.surface,
+        highlight: { background: th.ink, border: th.surface } }, borderWidth: 2,
+      font: { color: dim ? th.faint : th.muted, size: 12, face: "Plex Mono, monospace", vadjust: -2 } };
+  }
+  async function load() {
+    const sev = RT.pressed(document.getElementById("gsev"))[0] || "high";
+    data = await (await fetch(`/api/case/${RT.caseId()}/graph.json?min_sev=${sev}`)).json();
+    draw();
+  }
+  function draw() {
+    const th = theme();
+    const chain = RT.pressed(document.getElementById("glayout"))[0] === "chain";
+    const board = document.getElementById("board");
+    el.hidden = chain; board.hidden = !chain;
+    document.getElementById("gioc").disabled = chain;
+    if (chain) { if (net) { net.destroy(); net = null; } return renderBoard(); }
+    const showIoc = !chain && document.getElementById("gioc").getAttribute("aria-pressed") === "true";
+    const keep = data.nodes.filter((n) => showIoc || n.kind === "finding");
+    const ids = new Set(keep.map((n) => n.id));
+    let es = data.edges;
+    if (!showIoc) { // connect findings directly when indicators are hidden
+      const by = {}; es.forEach((e) => (by[e.to] = by[e.to] || []).push(e.from));
+      const pairs = new Set();
+      Object.values(by).forEach((fs) => { for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) pairs.add([fs[i], fs[j]].sort().join("~")); });
+      es = [...pairs].map((p) => { const [a, b] = p.split("~"); return { from: a, to: b }; });
+    }
+    const list = keep.map((n) => ({ ...n, ...style(n, th, false), title: undefined, level: undefined, tlevel: n.level }));
+    nodes = new vis.DataSet(list);
+    edges = new vis.DataSet(es.filter((e) => ids.has(e.from) && ids.has(e.to)).map((e, i) => ({ id: i, ...e,
+      color: { color: th.line, highlight: th.ink, hover: th.muted }, width: 1.2, selectionWidth: 1.5,
+      smooth: { type: "continuous", roundness: .3 } })));
+    const options = {
+      interaction: { hover: true, tooltipDelay: 80, navigationButtons: false, keyboard: false },
+      physics: { solver: "barnesHut", barnesHut: { gravitationalConstant: -5200, centralGravity: .55, springLength: 110,
+          springConstant: .05, avoidOverlap: 1 }, stabilization: { iterations: 600, fit: true } },
+      layout: { improvedLayout: true },
+      nodes: { chosen: true },
+    };
+    if (net) net.destroy();
+    net = new vis.Network(el, { nodes, edges }, options);
+    net.once("stabilizationIterationsDone", () => {
+      // open on the main chain so labels are readable; "Fit" shows everything
+      const main = (data.chains[0] || { steps: [], pivots: [] });
+      const focusIds = [...main.steps.map((st) => "f" + st.id), ...(showIoc ? main.pivots.map((v) => "i:" + v) : [])].filter((id) => nodes.get(id));
+      net.fit({ nodes: focusIds.length > 2 ? focusIds : undefined, animation: false });
+    });
+    net.on("hoverNode", (p) => {
+      const n = data.nodes.find((x) => x.id === p.node);
+      if (!n) return;
+      const pt = p.event.center || { x: p.event.clientX, y: p.event.clientY };
+      const r = el.getBoundingClientRect();
+      const x = p.pointer ? r.left + p.pointer.DOM.x : pt.x, y = p.pointer ? r.top + p.pointer.DOM.y : pt.y;
+      RT.tip.show(x, y, n.kind === "finding"
+        ? [RT.h("b", {}, n.title_text), RT.h("div", { class: "k" }, RT.h("i", { style: { "--c": RT.sevColor(n.sev) } }), `${RT.SEV[n.sev]} · ${n.source}`),
+           n.ts ? RT.h("div", {}, RT.fmtTime(n.ts) + " UTC") : null, RT.h("div", { style: { opacity: .7 } }, "Click to focus · double-click for details")]
+        : [RT.h("b", {}, n.label), RT.h("div", {}, "Shared indicator"), RT.h("div", { style: { opacity: .7 } }, "Click to see what it links")]);
+    });
+    net.on("blurNode", () => RT.tip.hide());
+    net.on("dragStart", () => RT.tip.hide());
+    net.on("click", (p) => (p.nodes.length && !String(p.nodes[0]).startsWith("col") ? focus(p.nodes[0]) : unfocus()));
+    net.on("doubleClick", (p) => {
+      if (!p.nodes.length) return;
+      const n = data.nodes.find((x) => x.id === p.nodes[0]);
+      if (!n) return;
+      if (n.kind === "finding") RT.openFinding(n.id.slice(1)); else RT.openIoc("value", n.id.slice(2));
+    });
+  }
+
+  // kill-chain board: one column per tactic, cards in time order; hover shows what shares an indicator
+  function renderBoard() {
+    const board = document.getElementById("board");
+    const fs = data.nodes.filter((n) => n.kind === "finding");
+    const shared = {};
+    data.edges.forEach((e) => { (shared[e.to] = shared[e.to] || []).push(e.from); });
+    const rel = {}, via = {};
+    Object.entries(shared).forEach(([ioc, ids]) => ids.forEach((a) => ids.forEach((b) => {
+      if (a === b) return;
+      (rel[a] = rel[a] || new Set()).add(b);
+      ((via[a] = via[a] || {})[b] = via[a][b] || []).push(ioc.slice(2));
+    })));
+    const cols = [...new Set(fs.map((n) => n.level))].sort((a, b) => a - b);
+    board.replaceChildren(...cols.map((lv) => {
+      const members = fs.filter((n) => n.level === lv).sort((a, b) => (a.ts || "~").localeCompare(b.ts || "~"));
+      return RT.h("div", { class: "bcol" },
+        RT.h("h4", {}, members[0].tactic || "Other", RT.h("span", { class: "muted" }, String(members.length))),
+        members.map((n) => RT.h("div", { class: "bcard", tabindex: "0", role: "button", "data-id": n.id,
+            onclick: () => RT.openFinding(n.id.slice(1)),
+            onmouseenter: () => hl(n.id), onmouseleave: () => hl(null), onfocus: () => hl(n.id), onblur: () => hl(null) },
+          RT.h("span", { class: "sevbar " + RT.SEV[n.sev] }),
+          RT.h("div", { class: "grow" }, RT.h("div", { class: "t" }, n.title_text),
+            RT.h("div", { class: "m" }, n.ts ? RT.fmtTime(n.ts) : "", " · ", n.source),
+            RT.h("div", { class: "via xs" })))));
+    }));
+    function hl(id) {
+      RT.$$(".bcard", board).forEach((c) => {
+        const cid = c.dataset.id, link = id && rel[id] && rel[id].has(cid);
+        c.classList.toggle("dim", !!id && cid !== id && !link);
+        c.classList.toggle("rel", !!link);
+        const v = c.querySelector(".via");
+        v.textContent = link ? "shares " + [...new Set(via[id][cid])].slice(0, 2).join(", ") : "";
+      });
+    }
+  }
+  function levelOf(n) {
+    if (n.kind === "finding") return n.level === 99 ? 26 : n.level * 2;
+    const linked = data.edges.filter((e) => e.to === n.id).map((e) => data.nodes.find((x) => x.id === e.from)).filter(Boolean);
+    const lv = Math.max(...linked.map((f) => (f.level === 99 ? 26 : f.level * 2)));
+    return lv + 1;
+  }
+  function focus(id) {
+    selected = id;
+    const th = theme();
+    const nb = new Set([id, ...net.getConnectedNodes(id)]);
+    nodes.update(nodes.get().filter((n) => n.kind !== "header").map((n) => ({ id: n.id, ...style(n, th, !nb.has(n.id)) })));
+    const n = data.nodes.find((x) => x.id === id);
+    const linked = [...nb].filter((x) => x !== id).map((x) => data.nodes.find((y) => y.id === x)).filter(Boolean);
+    if (n.kind === "finding") {
+      sideTitle.textContent = "Finding";
+      side.replaceChildren(
+        RT.h("div", { class: "row wrap", style: { marginBottom: "8px" } }, RT.h("span", { class: "sev " + RT.SEV[n.sev] }, RT.SEV[n.sev]),
+          RT.h("span", { class: "tag" }, n.source), n.tactic ? RT.h("span", { class: "tag accent" }, n.tactic) : null),
+        RT.h("h2", { style: { fontSize: "17px", lineHeight: "1.35", margin: "4px 0 8px" } }, n.title_text),
+        n.ts ? RT.h("div", { class: "muted small", style: { marginBottom: "8px" } }, RT.fmtTime(n.ts, { sec: true }) + " UTC") : null,
+        n.summary ? RT.h("p", { class: "small" }, n.summary) : null,
+        RT.h("button", { class: "btn sm primary", onclick: () => RT.openFinding(id.slice(1)) }, "Open full details"),
+        linked.length ? RT.h("h3", { class: "kicker", style: { margin: "18px 0 8px" } }, `Linked through ${linked.length} indicator${linked.length === 1 ? "" : "s"}`) : null,
+        RT.h("div", { class: "chips" }, linked.map((x) => RT.h("button", { class: "ioc", onclick: () => { net.selectNodes([x.id]); focus(x.id); } }, x.label))));
+    } else {
+      sideTitle.textContent = "Shared indicator";
+      side.replaceChildren(
+        RT.h("div", { class: "mono", style: { fontSize: "16px", fontWeight: 600, overflowWrap: "anywhere" } }, id.slice(2)),
+        RT.h("p", { class: "muted small", style: { margin: "6px 0 12px" } }, `Connects ${linked.length} finding${linked.length === 1 ? "" : "s"}`),
+        RT.h("button", { class: "btn sm primary", onclick: () => RT.openIoc("value", id.slice(2)) }, "Open indicator"),
+        RT.h("div", { class: "flist", style: { marginTop: "14px", border: "1px solid var(--line)", borderRadius: "10px", overflow: "hidden" } },
+          linked.sort((a, b) => (b.sev || 0) - (a.sev || 0)).map((f) => RT.h("div", { class: "frow", "data-local": "true", onclick: () => { net.selectNodes([f.id]); focus(f.id); } },
+            RT.h("span", { class: "sevbar " + RT.SEV[f.sev || 0] }), RT.h("div", { class: "grow" }, RT.h("div", { class: "t", style: { fontSize: "13.5px" } }, f.title_text || f.label),
+              RT.h("div", { class: "m" }, f.source || ""))))));
+    }
+  }
+  function unfocus() {
+    selected = null;
+    const th = theme();
+    nodes.update(nodes.get().filter((n) => n.kind !== "header").map((n) => ({ id: n.id, ...style(n, th, false) })));
+    sideTitle.textContent = "How it connects";
+    side.innerHTML = initialSide;
+  }
+  const want = new URLSearchParams(location.search).get("layout");
+  if (want === "chain") RT.$$("#glayout button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === "chain")));
+  RT.chipToggle(document.getElementById("gsev"), load, { multi: false });
+  RT.chipToggle(document.getElementById("glayout"), draw, { multi: false });
+  document.getElementById("gioc").addEventListener("click", (e) => {
+    const b = e.currentTarget; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"); draw();
+  });
+  document.getElementById("gfit").addEventListener("click", () => net && net.fit({ animation: { duration: 400 } }));
+  document.getElementById("gfind").addEventListener("change", (e) => {
+    const needle = e.target.value.trim().toLowerCase();
+    if (!needle) return unfocus();
+    const hit = data.nodes.find((n) => (n.title_text || n.label).toLowerCase().includes(needle));
+    if (!hit) return RT.toast("No matching node");
+    net.selectNodes([hit.id]); net.focus(hit.id, { scale: 1.1, animation: { duration: 400 } }); focus(hit.id);
+  });
+  window.addEventListener("rt:theme", () => data && draw());
+  load();
+})();
+</script>
+{% endblock %}

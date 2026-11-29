@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, sev %}
+{% block content %}
+<div class="page-head"><div><h1>Cases</h1><div class="sub">Workspace <code>{{ workspace }}</code></div></div></div>
+<div class="grid g-side">
+  <section class="card">
+    <div class="hd"><h2>Open cases</h2><span class="sub">{{ cases|length }}</span></div>
+    <div class="bd flush">
+      {% for row in cases %}
+      <a class="frow" href="/case/{{ row.case.id }}" style="color:inherit;text-decoration:none;align-items:center">
+        <span class="sevbar {{ row.risk.level if row.risk.level != 'none' else 'info' }}"></span>
+        <div class="grow"><div class="t" style="font-size:15px">{{ row.case.name }}</div>
+          <div class="m"><span class="mono">{{ row.case.id }}</span><span>· opened {{ row.case.created_at|dts }} UTC</span><span>· {{ row.evidence }} evidence items</span></div></div>
+        <div class="row" style="gap:12px">
+          {% if row.risk.total %}{{ sev(row.risk.level) }}<span class="muted small nowrap">{{ row.risk.total }} findings</span>{% else %}<span class="muted small">no findings yet</span>{% endif %}
+          {{ icon('next') }}</div>
+      </a>
+      {% else %}
+      <div class="empty">No cases yet. Build the demo case or open a new one.</div>
+      {% endfor %}
+    </div>
+  </section>
+  <div class="stack">
+    <section class="card">
+      <div class="hd"><h2>Demo case</h2></div>
+      <div class="bd">
+        <p class="small">A synthetic intrusion at a fictional company. It includes a phishing e-mail, SSH brute force, SQL injection, macOS persistence,
+          C2 beaconing, DNS tunnelling, data exfiltration and deleted files, all analysed end to end.</p>
+        <form method="post" action="/demo/build" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Building…'">
+          <button class="btn primary">{{ icon('play', 'sm') }}Build / rebuild demo case</button>
+        </form>
+      </div>
+    </section>
+    <section class="card">
+      <div class="hd"><h2>New case</h2></div>
+      <div class="bd">
+        <form method="post" action="/cases" class="stack" style="gap:10px">
+          <label class="field">Name<input name="name" required placeholder="e.g. Suspicious login on build server"></label>
+          <label class="field">Analyst<input name="analyst"></label>
+          <label class="field">Description<input name="description"></label>
+          <div><button class="btn primary">{{ icon('plus', 'sm') }}Open case</button></div>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

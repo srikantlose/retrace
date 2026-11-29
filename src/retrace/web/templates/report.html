@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Incident report</h1><div class="sub">Generated from the case and structured after NIST SP 800-61. Edit the analyst notes and it updates instantly.</div></div>
+  <span class="grow"></span>
+  <a class="btn" target="_blank" href="/case/{{ case.id }}/report.html">{{ icon('external', 'sm') }}Open full page</a>
+</div>
+<div class="grid g-side">
+  <section class="card" style="overflow:hidden"><iframe class="report" src="/case/{{ case.id }}/report.html" title="Incident report preview" style="border:0;border-radius:0"></iframe></section>
+  <div class="stack">
+    <section class="card"><div class="hd"><h2>Download</h2></div><div class="bd">
+      <div class="stack" style="gap:8px">
+        <a class="btn" href="/case/{{ case.id }}/report.html?download=1">{{ icon('download', 'sm') }}HTML (print to PDF from the browser)</a>
+        <a class="btn" href="/case/{{ case.id }}/report.md?download=1">{{ icon('download', 'sm') }}Markdown</a>
+        <a class="btn" href="/case/{{ case.id }}/report.json?download=1">{{ icon('download', 'sm') }}JSON</a>
+        <a class="btn" href="/case/{{ case.id }}/iocs.csv">{{ icon('download', 'sm') }}Indicators (CSV)</a>
+      </div></div></section>
+    <section class="card"><div class="hd"><h2>Analyst notes</h2></div><div class="bd">
+      <form method="post" action="/case/{{ case.id }}/notes">
+        <textarea name="notes" placeholder="Context, decisions taken, open questions…" aria-label="Analyst notes">{{ case.notes }}</textarea>
+        <button class="btn primary" style="margin-top:10px">{{ icon('check', 'sm') }}Save notes</button>
+      </form></div></section>
+  </div>
+</div>
+{% endblock %}

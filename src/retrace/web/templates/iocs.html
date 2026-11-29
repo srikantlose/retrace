@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Indicators</h1><div class="sub">{{ rows|length }} indicators extracted from the evidence: IPs, domains, URLs, hashes, e-mail addresses and accounts. Pivots are the ones worth acting on.</div></div>
+  <span class="grow"></span>
+  <button class="btn" id="blocklist" title="Copy external IPs and domains that are watchlisted or tied to findings">{{ icon('copy', 'sm') }}Copy blocklist</button>
+  <a class="btn" href="/case/{{ case.id }}/iocs.csv">{{ icon('download', 'sm') }}Export CSV</a>
+</div>
+<section class="card pad" style="margin-bottom:14px">
+  <div class="toolbar" style="margin:0">
+    <input type="search" id="iq" value="{{ pre.q }}" placeholder="Search values…" aria-label="Search indicators" style="width:280px">
+    <button class="chip" id="ipiv" aria-pressed="{{ 'false' if pre.all else 'true' }}" title="Watchlisted, or seen by several analyzers and tied to a finding">{{ icon('filter', 'sm') }}Pivots only</button>
+    <div class="chips" id="itype">{% for t, n in types %}<button class="chip" data-value="{{ t }}" aria-pressed="{{ 'true' if t == pre.type else 'false' }}">{{ t }}<span class="n">{{ n }}</span></button>{% endfor %}</div>
+    <span class="grow"></span><span class="muted small" id="icount"></span>
+  </div>
+</section>
+<section class="card">
+  <div class="tbl-wrap tall"><table class="tbl">
+    <thead><tr><th>Indicator</th><th>Type</th><th>Seen by</th><th class="num">Sightings</th><th>First seen (UTC)</th><th class="num">Findings</th><th>Threat intel</th></tr></thead>
+    <tbody id="irows"></tbody>
+  </table></div>
+  <div class="empty hidden" id="inone">No indicators match.</div>
+</section>
+<script type="application/json" id="data-iocs">{{ rows|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const ALL = JSON.parse(document.getElementById("data-iocs").textContent);
+  const SRC = { authlog: "SSH log", weblog: "Web log", email: "E-mail", pcap: "Network", browser: "Browser", metadata: "Metadata",
+    carving: "Disk image", plist: "Persistence", yara: "YARA", signature: "Signature", file: "File", evtx: "Windows log", triage: "Triage" };
+  const q = document.getElementById("iq"), piv = document.getElementById("ipiv"), types = document.getElementById("itype");
+  function render() {
+    const needle = q.value.trim().toLowerCase(), onlyPiv = piv.getAttribute("aria-pressed") === "true", ts = RT.pressed(types);
+    const rows = ALL.filter((v) => (!onlyPiv || v.pivot) && (!ts.length || ts.includes(v.type)) && (!needle || v.value.toLowerCase().includes(needle)));
+    document.getElementById("irows").replaceChildren(...rows.slice(0, 800).map((v) => RT.h("tr", { class: "click", "data-ioc": `${v.type}|${v.value}` },
+      RT.h("td", { class: "mono wrap-any", style: { minWidth: "320px", maxWidth: "520px" } },
+        RT.h("span", { class: "row", style: { gap: "6px", alignItems: "flex-start" } }, RT.h("span", {}, v.value),
+          RT.h("button", { class: "copy", "data-copy": v.value, title: "Copy", "aria-label": "Copy value" }, RT.icon("copy", "sm")))),
+      RT.h("td", {}, RT.h("span", { class: "tag" }, v.type)),
+      RT.h("td", {}, RT.h("div", { class: "chips" }, v.sources.map((s) => RT.h("span", { class: "tag" }, SRC[s] || s)))),
+      RT.h("td", { class: "num" }, String(v.count)),
+      RT.h("td", { class: "mono nowrap" }, v.first_seen ? RT.fmtTime(v.first_seen) : "—"),
+      RT.h("td", { class: "num" }, v.findings ? String(v.findings) : ""),
+      RT.h("td", {}, v.watchlist ? RT.h("span", { class: "tag intel" }, RT.icon("radar", "sm"), v.watchlist) : ""))));
+    document.getElementById("icount").textContent = `${rows.length} of ${ALL.length}`;
+    document.getElementById("inone").classList.toggle("hidden", rows.length > 0);
+  }
+  q.addEventListener("input", render);
+  piv.addEventListener("click", () => { piv.setAttribute("aria-pressed", piv.getAttribute("aria-pressed") === "true" ? "false" : "true"); render(); });
+  RT.chipToggle(types, render);
+  document.getElementById("blocklist").addEventListener("click", () => {
+    const vals = ALL.filter((v) => (v.type === "ip" || v.type === "domain") && v.external && (v.watchlist || v.findings)).map((v) => v.value);
+    if (!vals.length) return RT.toast("Nothing to block yet");
+    RT.copy(vals.join("\n"), `Copied ${vals.length} indicators to block`);
+  });
+  render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, frow %}
+{% from "_artifacts.html" import pcap_view, artifact_scripts %}
+{% block content %}
+<div class="page-head"><div><h1>Network</h1><div class="sub">What the packet capture shows: who talked to whom, how often, and what left the network.</div></div></div>
+{% if net_findings %}
+<section class="card" style="margin-bottom:18px">
+  <div class="hd"><h2>Detections</h2><span class="sub">{{ net_findings|length }} from the capture</span></div>
+  <div class="bd flush"><div class="flist">{% for f in net_findings %}{{ frow(f, False) }}{% endfor %}</div></div>
+</section>
+{% endif %}
+{% for ev, a in items %}
+  <div class="row muted small" style="margin:0 0 10px">{{ icon('archive', 'sm') }}<a href="/case/{{ case.id }}/evidence/{{ ev.id }}">{{ ev.name }}</a></div>
+  {% if a.status == 'ok' %}{{ pcap_view(ev, a.summary) }}{% else %}<section class="card pad">{{ a.error }}</section>{% endif %}
+{% else %}
+<section class="card pad empty">{{ icon('network', 'lg') }}<p>No packet capture in this case. Add a <code>.pcap</code> or <code>.pcapng</code> on the Evidence page.</p></section>
+{% endfor %}
+{% endblock %}
+{% block scripts %}{{ artifact_scripts() }}{% endblock %}
