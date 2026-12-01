@@ -408,15 +408,17 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px
 div.vis-network-tooltip { display: none !important; }
 .board { display: flex; gap: 12px; overflow-x: auto; padding: 16px; height: calc(100vh - 220px); min-height: 520px; align-items: flex-start; }
 .board[hidden], #graph[hidden] { display: none; }
-.bcol { flex: 1 0 220px; max-width: 280px; display: flex; flex-direction: column; gap: 8px; }
+.bcol { flex: 1 0 220px; min-width: 0; max-width: 280px; display: flex; flex-direction: column; gap: 8px; }
 .bcol h4 { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; padding: 0 4px 6px;
   border-bottom: 2px solid var(--accent); margin-bottom: 2px; }
 .bcard { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
-  cursor: pointer; transition: opacity .15s, box-shadow .15s, transform .15s; }
-.bcard:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
+  cursor: pointer; transition: opacity .15s, box-shadow .15s; }
+/* no transform on hover: lifting the card moved its edge away from the pointer and made the hover flicker */
+.bcard:hover { box-shadow: var(--shadow-2); }
+.bcard .grow { min-width: 0; }
 .bcard .t { font-size: 13px; font-weight: 500; line-height: 1.35; }
-.bcard .m { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
-.bcard .via { color: var(--accent); font-weight: 500; margin-top: 3px; overflow-wrap: anywhere; }
+.bcard .m { font-size: 11.5px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bcard .m.via { color: var(--accent); font-weight: 500; }
 .bcard.dim { opacity: .28; }
 .bcard.rel { box-shadow: 0 0 0 2px var(--accent); }
 

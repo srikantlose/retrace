@@ -92,16 +92,24 @@
       interaction: { hover: true, tooltipDelay: 80, navigationButtons: false, keyboard: false },
       physics: { solver: "barnesHut", barnesHut: { gravitationalConstant: -5200, centralGravity: .55, springLength: 110,
           springConstant: .05, avoidOverlap: 1 }, stabilization: { iterations: 600, fit: true } },
-      layout: { improvedLayout: true },
+      // a fixed seed gives the same layout on every redraw (theme switch, filter change)
+      layout: { improvedLayout: true, randomSeed: 7 },
       nodes: { chosen: true },
     };
     if (net) net.destroy();
     net = new vis.Network(el, { nodes, edges }, options);
     net.once("stabilizationIterationsDone", () => {
-      // open on the main chain so labels are readable; "Fit" shows everything
-      const main = (data.chains[0] || { steps: [], pivots: [] });
-      const focusIds = [...main.steps.map((st) => "f" + st.id), ...(showIoc ? main.pivots.map((v) => "i:" + v) : [])].filter((id) => nodes.get(id));
-      net.fit({ nodes: focusIds.length > 2 ? focusIds : undefined, animation: false });
+      // Freeze the layout once it has settled. Left running, the simulation keeps nodes drifting, and every
+      // restyle on click (focus / unfocus) would set the whole graph moving again.
+      net.setOptions({ physics: false });
+      net.once("afterDrawing", () => { // labels are measured on the first draw, so boxes are known from here
+        separate();
+        // open on the main chain so labels are readable; "Fit" shows everything
+        const main = (data.chains[0] || { steps: [], pivots: [] });
+        const focusIds = [...main.steps.map((st) => "f" + st.id), ...(showIoc ? main.pivots.map((v) => "i:" + v) : [])].filter((id) => nodes.get(id));
+        net.fit({ nodes: focusIds.length > 2 ? focusIds : undefined, animation: false });
+      });
+      net.redraw();
     });
     net.on("hoverNode", (p) => {
       const n = data.nodes.find((x) => x.id === p.node);
@@ -123,6 +131,31 @@
       if (!n) return;
       if (n.kind === "finding") RT.openFinding(n.id.slice(1)); else RT.openIoc("value", n.id.slice(2));
     });
+  }
+
+  // The physics treats nodes as points, so wide finding boxes and indicator labels can still overlap once it
+  // settles. Push overlapping boxes apart, along whichever axis needs the smaller move, until none overlap.
+  function separate(pad = 12) {
+    const ids = nodes.getIds(), pos = net.getPositions(ids), box = {};
+    ids.forEach((id) => {
+      const b = net.getBoundingBox(id);
+      box[id] = { w: (b.right - b.left + pad) / 2, h: (b.bottom - b.top + pad) / 2,
+        dx: (b.left + b.right) / 2 - pos[id].x, dy: (b.top + b.bottom) / 2 - pos[id].y }; // label below a dot
+    });
+    for (let round = 0; round < 120; round++) {
+      let moved = false;
+      for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+        const a = ids[i], b = ids[j], A = box[a], B = box[b];
+        const dx = pos[b].x + B.dx - (pos[a].x + A.dx), dy = pos[b].y + B.dy - (pos[a].y + A.dy);
+        const ox = A.w + B.w - Math.abs(dx), oy = A.h + B.h - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+        if (ox < oy) { const s = (dx >= 0 ? 1 : -1) * ox / 2; pos[a].x -= s; pos[b].x += s; }
+        else { const s = (dy >= 0 ? 1 : -1) * oy / 2; pos[a].y -= s; pos[b].y += s; }
+      }
+      if (!moved) break;
+    }
+    ids.forEach((id) => net.moveNode(id, pos[id].x, pos[id].y));
   }
 
   // kill-chain board: one column per tactic, cards in time order; hover shows what shares an indicator
@@ -147,16 +180,19 @@
             onmouseenter: () => hl(n.id), onmouseleave: () => hl(null), onfocus: () => hl(n.id), onblur: () => hl(null) },
           RT.h("span", { class: "sevbar " + RT.SEV[n.sev] }),
           RT.h("div", { class: "grow" }, RT.h("div", { class: "t" }, n.title_text),
-            RT.h("div", { class: "m" }, n.ts ? RT.fmtTime(n.ts) : "", " · ", n.source),
-            RT.h("div", { class: "via xs" })))));
+            RT.h("div", { class: "m", "data-base": `${n.ts ? RT.fmtTime(n.ts) : ""} · ${n.source}` },
+              n.ts ? RT.fmtTime(n.ts) : "", " · ", n.source)))));
     }));
+    // The "shares ..." note replaces the one-line meta text instead of adding a line, so hovering never changes
+    // card heights. (Growing cards shifted the column under the pointer and made the hover flicker.)
     function hl(id) {
       RT.$$(".bcard", board).forEach((c) => {
         const cid = c.dataset.id, link = id && rel[id] && rel[id].has(cid);
         c.classList.toggle("dim", !!id && cid !== id && !link);
         c.classList.toggle("rel", !!link);
-        const v = c.querySelector(".via");
-        v.textContent = link ? "shares " + [...new Set(via[id][cid])].slice(0, 2).join(", ") : "";
+        const m = c.querySelector(".m");
+        m.textContent = link ? "shares " + [...new Set(via[id][cid])].slice(0, 2).join(", ") : m.dataset.base;
+        m.classList.toggle("via", !!link);
       });
     }
   }
@@ -212,6 +248,7 @@
   });
   document.getElementById("gfit").addEventListener("click", () => net && net.fit({ animation: { duration: 400 } }));
   document.getElementById("gfind").addEventListener("change", (e) => {
+    if (!net) return; // the kill-chain board has no network to search
     const needle = e.target.value.trim().toLowerCase();
     if (!needle) return unfocus();
     const hit = data.nodes.find((n) => (n.title_text || n.label).toLowerCase().includes(needle));
