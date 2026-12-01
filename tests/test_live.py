@@ -74,6 +74,58 @@ def test_clean_machine_briefing(workspace, session, tmp_path):
     assert "Downloads checked" in html and "Recent activity" in html
 
 
+def _locked_history(path):
+    """A Chromium-style history database held open the way a running browser holds it: WAL mode, exclusive lock,
+    with the newest visit still in the write-ahead log."""
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA locking_mode=EXCLUSIVE")
+    conn.execute("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT)")
+    conn.execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER, transition INTEGER)")
+    conn.execute("INSERT INTO urls VALUES (1, 'https://news.example/', 'News')")
+    conn.execute("INSERT INTO visits VALUES (1, 1, 13380000000000000, 1)")
+    conn.commit()
+    return conn
+
+
+def test_browser_history_copied_while_browser_holds_the_lock(tmp_path):
+    import sqlite3
+    import threading
+    from contextlib import closing
+
+    from retrace.analyzers.browser import BrowserHistoryAnalyzer
+    from retrace.triage.collect import copy_sqlite
+
+    holder = _locked_history(tmp_path / "History")
+    try:
+        out = tmp_path / "out"
+        out.mkdir()
+        dst = out / "copy_History"
+        worker = threading.Thread(target=copy_sqlite, args=(tmp_path / "History", dst), daemon=True)
+        worker.start()
+        worker.join(15)
+        assert not worker.is_alive(), "copying a locked history database must not hang"
+    finally:
+        holder.close()
+    with closing(sqlite3.connect(dst)) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+        assert conn.execute("SELECT url FROM urls").fetchall() == [("https://news.example/",)]  # from the WAL
+    assert list(out.iterdir()) == [dst]  # the private work folder is cleaned up
+    assert BrowserHistoryAnalyzer().detect(dst, dst.read_bytes()[:4096]) > 0
+
+
+def test_browser_history_paths_cover_every_chromium_profile(tmp_path, monkeypatch):
+    from retrace.triage import common
+
+    monkeypatch.setattr(common.platform, "system", lambda: "Linux")
+    for profile in ("Default", "Profile 1", "System Profile"):
+        (tmp_path / ".config/google-chrome" / profile).mkdir(parents=True)
+    names = [name for name, _ in common.browser_history_paths(tmp_path)]
+    assert names == ["Chrome", "Chrome (Profile 1)"]
+
+
 def test_expand_add_skips_missing_and_hidden(tmp_path):
     from retrace.cli import _expand_add
 

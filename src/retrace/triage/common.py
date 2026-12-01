@@ -155,28 +155,46 @@ def shell_history(home: Path, full: bool) -> tuple[list[dict], dict]:
     return entries, counts
 
 
+def is_file(path: Path) -> bool:
+    """``Path.is_file()`` that treats a permission error (e.g. macOS privacy protection) as "not there"."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _chromium_profiles(name: str, user_data: Path) -> list[tuple[str, Path]]:
+    """History databases of every profile ("Default", "Profile 1", ...) in a Chromium user-data folder."""
+    try:
+        profiles = sorted(p for p in user_data.iterdir() if p.name == "Default" or p.name.startswith("Profile "))
+    except OSError:
+        return []
+    return [(name if p.name == "Default" else f"{name} ({p.name})", p / "History") for p in profiles]
+
+
 def browser_history_paths(home: Path) -> list[tuple[str, Path]]:
+    """Candidate history databases for this platform. Callers check that each one exists and is readable."""
     system = platform.system()
     cands: list[tuple[str, Path]] = []
     if system == "Darwin":
         base = home / "Library/Application Support"
-        cands += [("Chrome", base / "Google/Chrome/Default/History"),
-                  ("Edge", base / "Microsoft Edge/Default/History"),
-                  ("Brave", base / "BraveSoftware/Brave-Browser/Default/History"),
-                  ("Safari", home / "Library/Safari/History.db")]
+        for name, user_data in (("Chrome", base / "Google/Chrome"), ("Edge", base / "Microsoft Edge"),
+                                ("Brave", base / "BraveSoftware/Brave-Browser"), ("Arc", base / "Arc/User Data")):
+            cands += _chromium_profiles(name, user_data)
+        cands.append(("Safari", home / "Library/Safari/History.db"))
         ff = base / "Firefox/Profiles"
     elif system == "Windows":
         local = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
-        cands += [("Chrome", local / "Google/Chrome/User Data/Default/History"),
-                  ("Edge", local / "Microsoft/Edge/User Data/Default/History"),
-                  ("Brave", local / "BraveSoftware/Brave-Browser/User Data/Default/History")]
+        for name, user_data in (("Chrome", local / "Google/Chrome/User Data"), ("Edge", local / "Microsoft/Edge/User Data"),
+                                ("Brave", local / "BraveSoftware/Brave-Browser/User Data")):
+            cands += _chromium_profiles(name, user_data)
         ff = Path(os.environ.get("APPDATA", home / "AppData/Roaming")) / "Mozilla/Firefox/Profiles"
     else:
-        cands += [("Chrome", home / ".config/google-chrome/Default/History"),
-                  ("Chromium", home / ".config/chromium/Default/History")]
+        for name, user_data in (("Chrome", home / ".config/google-chrome"), ("Chromium", home / ".config/chromium")):
+            cands += _chromium_profiles(name, user_data)
         ff = home / ".mozilla/firefox"
-    if ff.is_dir():
-        cands += [("Firefox", p) for p in ff.glob("*/places.sqlite")]
+    with contextlib.suppress(OSError):
+        cands += [("Firefox", p) for p in sorted(ff.glob("*/places.sqlite"))]
     return cands
 
 

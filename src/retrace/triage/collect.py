@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import shutil
 import sqlite3
+import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -89,9 +91,8 @@ def collect(*, full_history: bool = False, include_browser: bool = False, home: 
 
     browsers = []
     if include_browser:
-        for name, path in common.browser_history_paths(home):
-            if path.exists():
-                browsers.append({"browser": name, "path": str(path)})
+        browsers = guard("browser history", lambda: [{"browser": name, "path": str(path)} for name, path
+                                                     in common.browser_history_paths(home) if common.is_file(path)], [])
 
     return {
         TRIAGE_MARKER: 1,
@@ -112,6 +113,26 @@ def collect(*, full_history: bool = False, include_browser: bool = False, home: 
     }
 
 
+def copy_sqlite(src: Path, dst: Path) -> None:
+    """Write a consistent, self-contained copy of a SQLite database that another program has open.
+
+    Browsers keep their history database open while they run (Chromium with an exclusive lock), and
+    ``sqlite3``'s ``backup()`` retries forever while such a lock is held, so it must never touch the live file.
+    Instead the raw files (the database plus its write-ahead log or rollback journal) are copied into a private
+    folder, SQLite replays the log there, and the result is written to ``dst`` as one file in rollback-journal
+    mode. The original is only ever read as a plain file."""
+    with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
+        work = Path(tmp) / src.name
+        shutil.copyfile(src, work)
+        for suffix in ("-wal", "-journal"):
+            side = src.with_name(src.name + suffix)
+            if common.is_file(side):
+                shutil.copyfile(side, work.with_name(work.name + suffix))
+        with closing(sqlite3.connect(work)) as conn, closing(sqlite3.connect(dst)) as out:
+            conn.backup(out)
+            out.execute("PRAGMA journal_mode=DELETE").fetchone()
+
+
 def write_bundle(out_dir: Path, *, full_history: bool = False, include_browser: bool = False,
                  include_logs: bool = True, log_hours: int = 24) -> list[Path]:
     """Collect and write the triage JSON, plus browser history copies and the system authentication log.
@@ -123,20 +144,21 @@ def write_bundle(out_dir: Path, *, full_history: bool = False, include_browser: 
     stamp = data["collected_at"].replace(":", "").replace("-", "")
     files: list[Path] = []
     for b in data["browsers"]:
-        dst = out_dir / f"{host}_{b['browser']}_History_{stamp}"
+        label = re.sub(r"[^A-Za-z0-9]+", "-", b["browser"]).strip("-")
+        dst = out_dir / f"{host}_{label}_History_{stamp}"
         try:
-            with closing(sqlite3.connect(f"file:{Path(b['path']).as_posix()}?mode=ro", uri=True)) as src, \
-                    closing(sqlite3.connect(dst)) as out:
-                src.backup(out)
-            b["copied_to"] = dst.name
-            files.append(dst)
-        except sqlite3.Error:
+            copy_sqlite(Path(b["path"]), dst)
+        except (sqlite3.Error, OSError) as exc:
+            dst.unlink(missing_ok=True)
             try:
                 shutil.copy2(b["path"], dst)
-                b["copied_to"] = dst.name
-                files.append(dst)
-            except OSError as exc:
-                data["notes"].append(f"{b['browser']} history could not be copied ({exc}); close the browser and retry.")
+            except OSError as exc2:
+                data["notes"].append(f"{b['browser']} history could not be copied ({exc2}).")
+                continue
+            data["notes"].append(f"{b['browser']} history copied as a raw file ({type(exc).__name__}: {exc}); "
+                                 "its most recent visits may be missing.")
+        b["copied_to"] = dst.name
+        files.append(dst)
     if include_logs:
         from retrace.triage.syslogs import collect_auth_log
 
